@@ -62,7 +62,7 @@ jobs:
             PASS="$(openssl rand -hex 12)"
             keytool -genkeypair -keystore "$KS" -storetype PKCS12 -alias phone \
               -keyalg RSA -keysize 2048 -validity 3650 \
-              -storepass "$PASS" -keypass "$PASS" -dname "CN=Stremio Origin Phone" > /dev/null 2>&1
+              -storepass "$PASS" -keypass "$PASS" -dname "CN=app.clouDStremio.phone" > /dev/null 2>&1
             printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=phone\nkeyPassword=%s\n' "$KS" "$PASS" "$PASS" > "$PROPS"
           fi
           chmod 600 "$PROPS"
