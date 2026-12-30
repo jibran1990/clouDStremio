@@ -353,6 +353,13 @@ void pplat_video_cache_set_mb(int mb) {
   (*e)->CallStaticVoidMethod(e, cls(e), m, (jint)mb);
   if ((*e)->ExceptionCheck(e)) (*e)->ExceptionClear(e);
 }
+void pplat_video_cache_set_clear_on_exit(int on) {
+  JNIEnv *e = env();
+  jmethodID m = sm(e, "videoCacheSetClearOnExit", "(Z)V");
+  if (!m) return;
+  (*e)->CallStaticVoidMethod(e, cls(e), m, (jboolean)(on != 0));
+  if ((*e)->ExceptionCheck(e)) (*e)->ExceptionClear(e);
+}
 long long pplat_video_cache_used_bytes(void) {
   JNIEnv *e = env();
   jmethodID m = sm(e, "videoCacheUsedBytes", "()J");

@@ -33,6 +33,7 @@ object VideoDiskCache {
     private const val DEFAULT_UA = "StremioOrigin/0.1 (Android; phone)"
     private const val PREFS_NAME = "cloudstremio_cache"
     private const val KEY_MAX_MB = "video_cache_mb"
+    private const val KEY_CLEAR_ON_EXIT = "video_cache_clear_on_exit"
 
     private val running = AtomicBoolean(false)
     private var serverSocket: ServerSocket? = null
@@ -50,6 +51,9 @@ object VideoDiskCache {
 
     @Volatile
     private var maxBytes: Long = 1024L * 1024L * 1024L // 1 GB default
+
+    @Volatile
+    private var clearOnExit: Boolean = true
 
     @Volatile
     private var currentStreamId: String = ""
@@ -74,11 +78,49 @@ object VideoDiskCache {
         val dir = File(appCtx.cacheDir, "video_disk_cache")
         if (!dir.exists()) dir.mkdirs()
         cacheRoot = dir
-        val mb = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getInt(KEY_MAX_MB, 1024)
+        val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val mb = prefs.getInt(KEY_MAX_MB, 1024)
+        clearOnExit = prefs.getBoolean(KEY_CLEAR_ON_EXIT, true)
         maxBytes = mb.toLong() * 1024L * 1024L
+        if (clearOnExit) {
+            // Also clean leftovers if Android killed the previous process without calling onDestroy()
+            clearAll()
+        }
         startServer()
         clientPool.execute { evictIfNeeded() }
+    }
+
+    @JvmStatic
+    fun setClearOnExit(context: Context?, enabled: Boolean) {
+        clearOnExit = enabled
+        context?.applicationContext
+            ?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            ?.edit()?.putBoolean(KEY_CLEAR_ON_EXIT, enabled)?.apply()
+    }
+
+    @JvmStatic
+    fun isClearOnExit(): Boolean = clearOnExit
+
+    @JvmStatic
+    fun onAppExit() {
+        stop()
+        if (clearOnExit) {
+            val freed = clearAll()
+            Log.i(TAG, "Auto-cleaned video cache on exit (${freed / (1024L * 1024L)} MB)")
+        }
+    }
+
+    private fun clearAll(): Long {
+        activeGen.incrementAndGet()
+        currentStreamId = ""
+        val root = cacheRoot ?: return 0L
+        val before = dirSize(root)
+        try {
+            root.listFiles()?.forEach { it.deleteRecursively() }
+        } catch (_: Throwable) {
+        }
+        sessions.clear()
+        return before
     }
 
     @JvmStatic

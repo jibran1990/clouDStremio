@@ -125,6 +125,7 @@ public class MainActivity extends SDLActivity {
        their notifications with them, then the process, so that opening the app again starts a fresh one (a second run
        of the native side in this process would find it as the first left it) */
     public static void appEnded() { final Context c = appCtx; if (c == null) return;
+        try { VideoDiskCache.onAppExit(); } catch (Throwable e) { }
         try { CastService.running = false; c.stopService(new android.content.Intent(c, CastService.class)); } catch (Throwable e) { }
         try { DownloadService.running = false; c.stopService(new android.content.Intent(c, DownloadService.class)); } catch (Throwable e) { }
         try { android.app.NotificationManager nm = (android.app.NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE); if (nm != null) { nm.cancel(CastService.ID); nm.cancel(DownloadService.ID); } } catch (Throwable e) { }
@@ -132,7 +133,7 @@ public class MainActivity extends SDLActivity {
 
     @Override
     protected void onDestroy() {
-        VideoDiskCache.stop();
+        VideoDiskCache.onAppExit();
         app.stremioorigin.phone.cloudstream.CloudStreamBridge.stop();
         if (self == this) {
             self = null;
@@ -703,6 +704,7 @@ public class MainActivity extends SDLActivity {
 
     /* ---- Disk video cache controls (called from plat_phone_android.c) ---- */
     public static void videoCacheSetMb(int mb) { VideoDiskCache.setMaxMb(self, mb); }
+    public static void videoCacheSetClearOnExit(boolean on) { VideoDiskCache.setClearOnExit(self, on); }
     public static long videoCacheUsedBytes() { return VideoDiskCache.usedBytes(); }
     public static long videoCacheClear() { return VideoDiskCache.clear(); }
 }

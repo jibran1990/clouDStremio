@@ -650,9 +650,11 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
 #if defined(SB_ANDROID) && defined(SB_PHONE)
       {
         static const Opt VC[] = { { "0", "Off" }, { "512", "512 MB" }, { "1024", "1 GB" }, { "2048", "2 GB" }, { "4096", "4 GB" } };
-        static int lastVcMb = -1;
+        static int lastVcMb = -1, lastVcExit = -1;
         int curVcMb = atoi(store_get("videoCacheMb", "1024"));
+        int curVcExit = store_bool("videoCacheClearOnExit", 1);
         if (curVcMb != lastVcMb) { lastVcMb = curVcMb; pplat_video_cache_set_mb(curVcMb); vcUsedAt = 0; }
+        if (curVcExit != lastVcExit) { lastVcExit = curVcExit; pplat_video_cache_set_clear_on_exit(curVcExit); }
         Uint32 vcNow = SDL_GetTicks();
         if (!vcUsedAt || vcNow - vcUsedAt > 1000) { vcUsedAt = vcNow | 1; vcUsedBytes = pplat_video_cache_used_bytes(); }
         long long used = vcUsedBytes;
@@ -660,8 +662,9 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
         if (used >= 1024LL * 1024LL) snprintf(ustr, sizeof ustr, "%lld MB used · 12 MB read-ahead", used / (1024LL * 1024LL));
         else if (used > 0) snprintf(ustr, sizeof ustr, "< 1 MB used · 12 MB read-ahead");
         else snprintf(ustr, sizeof ustr, "Empty · 12 MB read-ahead");
-        grp(y, 2);
+        grp(y, 3);
         ch_row(y, "Video cache on disk", "Caches streams locally for smooth playback", "videoCacheMb", VC, N(VC), "1024"); y += RH;
+        sw_row(y, "Auto-clean cache on exit", "Deletes cached chunks when closing the app", "videoCacheClearOnExit", 1); y += RH;
         act_row(y, "st_out", TINT_ORANGE, "Clear video cache", ustr, vcache_clear_act, 0);
         y = grp_end();
       }

@@ -192,6 +192,7 @@ void  pplat_cloudstream_open(void);
 int   pplat_cloudstream_take_dirty(void);
 void  pplat_cloudstream_summary(char *out, int cap);
 void  pplat_video_cache_set_mb(int mb);
+void  pplat_video_cache_set_clear_on_exit(int on);
 long long pplat_video_cache_used_bytes(void);
 long long pplat_video_cache_clear(void);
 int   pplat_open_external_with(const char *url, const char *title, const char *pkg); /* pkg "" : the phone's chooser */
