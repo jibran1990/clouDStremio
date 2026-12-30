@@ -118,7 +118,7 @@ class CloudStreamActivity : Activity() {
         }
         titleBox.addView(statusLine)
         header.addView(titleBox)
-        header.addView(actionButton("Back to Origin", false) {
+        header.addView(actionButton("Back to clouDStremio", false) {
             CloudStreamBridge.markDirty()
             finish()
         })
