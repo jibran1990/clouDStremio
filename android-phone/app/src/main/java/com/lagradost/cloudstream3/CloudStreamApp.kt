@@ -127,5 +127,15 @@ open class CloudStreamApp {
                 }
             }
         }
+
+        @JvmStatic
+        fun showToast(resId: Int, duration: Int = Toast.LENGTH_SHORT) {
+            val ctx = context ?: return
+            try {
+                val msg = ctx.getString(resId)
+                showToast(msg, duration)
+            } catch (_: Throwable) {
+            }
+        }
     }
 }

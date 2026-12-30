@@ -78,6 +78,17 @@ object CloudStreamBridge {
     }
 
     @JvmStatic
+    fun isPluginClassName(className: String?): Boolean {
+        if (className.isNullOrEmpty()) return false
+        return manager?.isPluginClassName(className) ?: false
+    }
+
+    @JvmStatic
+    fun logCrash(msg: String) {
+        CsStorage.log(msg)
+    }
+
+    @JvmStatic
     fun openUi(context: Context) {
         val intent = Intent(context, CloudStreamActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

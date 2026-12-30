@@ -36,7 +36,9 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
+import java.util.concurrent.ThreadFactory
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Embedded loopback HTTP/1.1 server speaking the Stremio addon protocol so Origin's C core
@@ -45,7 +47,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 class CsStremioServer(private val manager: CsPluginManager) {
     private val running = AtomicBoolean(false)
     private var serverSocket: ServerSocket? = null
-    private val pool = Executors.newCachedThreadPool()
+    private val threadCounter = AtomicInteger(1)
+    private val pool = Executors.newFixedThreadPool(16, ThreadFactory { r ->
+        Thread(r, "cs3-http-${threadCounter.getAndIncrement()}").apply { isDaemon = true }
+    })
     private val cinemetaCache = ConcurrentHashMap<String, CinemetaMeta>()
 
     @Volatile
@@ -214,28 +219,28 @@ class CsStremioServer(private val manager: CsPluginManager) {
             )
             // First mainPage row from each provider (kept compact so Home stays snappy)
             for (api in providers.take(12)) {
-                val pages = try {
-                    api.mainPage
-                } catch (_: Throwable) {
-                    emptyList()
+                try {
+                    val pages = api.mainPage
+                    val first = pages.firstOrNull { it.data.isNotBlank() } ?: continue
+                    val catType = if (api.supportedTypes.any {
+                            it == TvType.Movie || it == TvType.AnimeMovie || it == TvType.Documentary
+                        }
+                    ) "movie" else "series"
+                    val label = if (first.name.isNotBlank()) "${api.name} · ${first.name}" else api.name
+                    catalogs.put(
+                        JSONObject()
+                            .put("type", catType)
+                            .put("id", "cs_home_${enc(api.name)}")
+                            .put("name", label)
+                            .put(
+                                "extra",
+                                JSONArray()
+                                    .put(JSONObject().put("name", "skip").put("isRequired", false))
+                            )
+                    )
+                } catch (t: Throwable) {
+                    CsStorage.log("Manifest skipped broken provider: ${t.javaClass.simpleName}: ${t.message}")
                 }
-                val first = pages.firstOrNull { it.data.isNotBlank() } ?: continue
-                val catType = if (api.supportedTypes.any {
-                        it == TvType.Movie || it == TvType.AnimeMovie || it == TvType.Documentary
-                    }
-                ) "movie" else "series"
-                val label = if (first.name.isNotBlank()) "${api.name} · ${first.name}" else api.name
-                catalogs.put(
-                    JSONObject()
-                        .put("type", catType)
-                        .put("id", "cs_home_${enc(api.name)}")
-                        .put("name", label)
-                        .put(
-                            "extra",
-                            JSONArray()
-                                .put(JSONObject().put("name", "skip").put("isRequired", false))
-                        )
-                )
             }
         }
 
@@ -277,16 +282,21 @@ class CsStremioServer(private val manager: CsPluginManager) {
                 }.awaitAll().flatten()
             }
             for ((api, item) in found.take(60)) {
-                metas.put(searchToMeta(api, item))
+                try {
+                    metas.put(searchToMeta(api, item))
+                } catch (_: Throwable) {
+                }
             }
             return JSONObject().put("metas", metas)
         }
 
         if (id.startsWith("cs_home_")) {
             val targetName = dec(id.removePrefix("cs_home_"))
-            val api = providers.firstOrNull { it.name.equals(targetName, ignoreCase = true) }
+            val api = providers.firstOrNull {
+                try { it.name.equals(targetName, ignoreCase = true) } catch (_: Throwable) { false }
+            }
             if (api != null) {
-                val mp = api.mainPage.firstOrNull { it.data.isNotBlank() }
+                val mp = try { api.mainPage.firstOrNull { it.data.isNotBlank() } } catch (_: Throwable) { null }
                 if (mp != null) {
                     val resp = withTimeoutOrNull(10000L) {
                         try {
@@ -298,7 +308,10 @@ class CsStremioServer(private val manager: CsPluginManager) {
                     }
                     val items = resp?.items?.flatMap { it.list }.orEmpty()
                     for (item in items.take(40)) {
-                        metas.put(searchToMeta(api, item))
+                        try {
+                            metas.put(searchToMeta(api, item))
+                        } catch (_: Throwable) {
+                        }
                     }
                 }
             }
@@ -355,21 +368,30 @@ class CsStremioServer(private val manager: CsPluginManager) {
                 if (isSeries) " S${season}E${episode}" else "")
 
             val matchingProviders = providers.filter { api ->
-                val st = api.supportedTypes
-                if (isSeries) {
-                    st.any { it == TvType.TvSeries || it == TvType.Anime || it == TvType.Cartoon || it == TvType.AsianDrama || it == TvType.OVA }
-                } else {
-                    st.any { it == TvType.Movie || it == TvType.AnimeMovie || it == TvType.Documentary || it == TvType.Anime }
+                try {
+                    val st = api.supportedTypes
+                    if (isSeries) {
+                        st.any { it == TvType.TvSeries || it == TvType.Anime || it == TvType.Cartoon || it == TvType.AsianDrama || it == TvType.OVA }
+                    } else {
+                        st.any { it == TvType.Movie || it == TvType.AnimeMovie || it == TvType.Documentary || it == TvType.Anime }
+                    }
+                } catch (_: Throwable) {
+                    false
                 }
             }.ifEmpty { providers }
 
             val collected = coroutineScope {
                 matchingProviders.map { api ->
                     async {
-                        withTimeoutOrNull(28000L) {
-                            resolveProviderForImdb(api, meta.title, meta.year, season, episode)
-                        } ?: run {
-                            CsStorage.log("${api.name}: timed out (28s)")
+                        try {
+                            withTimeoutOrNull(28000L) {
+                                resolveProviderForImdb(api, meta.title, meta.year, season, episode)
+                            } ?: run {
+                                CsStorage.log("${api.name}: timed out (28s)")
+                                emptyList()
+                            }
+                        } catch (t: Throwable) {
+                            CsStorage.log("Provider crashed (${t.javaClass.simpleName}): ${t.message}")
                             emptyList()
                         }
                     }
@@ -565,11 +587,15 @@ class CsStremioServer(private val manager: CsPluginManager) {
             api.loadLinks(
                 data = dataUrl,
                 isCasting = false,
-                subtitleCallback = { sub -> subs.add(sub) },
-                callback = { link -> links.add(link) }
+                subtitleCallback = { sub ->
+                    try { subs.add(sub) } catch (_: Throwable) {}
+                },
+                callback = { link ->
+                    try { links.add(link) } catch (_: Throwable) {}
+                }
             )
         } catch (t: Throwable) {
-            CsStorage.log("loadLinks error (${api.name}): ${t.message}")
+            CsStorage.log("loadLinks error (${api.name}): ${t.javaClass.simpleName}: ${t.message}")
         }
 
         val subsJson = JSONArray()

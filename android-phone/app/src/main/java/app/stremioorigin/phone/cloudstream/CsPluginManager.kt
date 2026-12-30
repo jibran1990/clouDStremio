@@ -40,6 +40,28 @@ class CsPluginManager(private val appContext: Context) {
     private val loadedEntries = ConcurrentHashMap<String, LoadedEntry>() // keyed by internalName
     private val loadErrors = ConcurrentHashMap<String, String>()
     private val remoteCache = ConcurrentHashMap<String, List<CsRemotePlugin>>() // keyed by repoUrl
+    private val pluginClassPrefixes = ConcurrentHashMap.newKeySet<String>()
+
+    private val statePrefs by lazy {
+        appContext.getSharedPreferences("origin_cloudstream_state", Context.MODE_PRIVATE)
+    }
+    private val keyLoadingPlugin = "loading_plugin_quarantine"
+
+    fun isPluginClassName(className: String): Boolean {
+        for (prefix in pluginClassPrefixes) {
+            if (className.startsWith(prefix)) return true
+        }
+        return false
+    }
+
+    private fun recordPluginPrefix(className: String) {
+        val parts = className.split('.')
+        if (parts.size >= 3) {
+            pluginClassPrefixes.add("${parts[0]}.${parts[1]}.")
+        } else if (parts.size == 2 && parts[0].length > 2) {
+            pluginClassPrefixes.add("${parts[0]}.")
+        }
+    }
 
     @Volatile
     private var repos: MutableList<CsRepo> = mutableListOf()
@@ -385,6 +407,22 @@ class CsPluginManager(private val appContext: Context) {
     }
 
     fun loadAllEnabled() {
+        // Crash-loop protection: if the app died mid-load on the last launch, quarantine that plugin
+        val crashedName = statePrefs.getString(keyLoadingPlugin, "")?.trim().orEmpty()
+        if (crashedName.isNotEmpty()) {
+            statePrefs.edit().remove(keyLoadingPlugin).commit()
+            synchronized(lock) {
+                val idx = installed.indexOfFirst { it.internalName == crashedName }
+                if (idx >= 0) {
+                    installed[idx] = installed[idx].copy(enabled = false)
+                    CsStorage.saveInstalled(appContext, installed)
+                }
+            }
+            val msg = "Auto-disabled after crashing the app during load"
+            loadErrors[crashedName] = msg
+            CsStorage.log("Quarantined $crashedName: $msg")
+        }
+
         val list = getInstalled().filter { it.enabled }
         var ok = 0
         for (p in list) {
@@ -410,6 +448,10 @@ class CsPluginManager(private val appContext: Context) {
             return false
         }
         unloadPlugin(plugin.internalName)
+        var beforeProviders: Set<MainAPI> = emptySet()
+        var beforeExtractors: Set<ExtractorApi> = emptySet()
+        var snapshotted = false
+        statePrefs.edit().putString(keyLoadingPlugin, plugin.internalName).commit()
         return try {
             makeReadOnly(file)
             val manifest = readManifest(file)
@@ -417,7 +459,13 @@ class CsPluginManager(private val appContext: Context) {
             if (className.isEmpty()) {
                 throw IllegalStateException("manifest.json missing pluginClassName")
             }
+            recordPluginPrefix(className)
             val requiresResources = manifest?.optBoolean("requiresResources", false) ?: false
+
+            // Snapshot registered providers & extractors before loading classes (constructors/init may register)
+            beforeProviders = APIHolder.allProviders.withLock { APIHolder.allProviders.toSet() }
+            beforeExtractors = extractorApis.withLock { extractorApis.toSet() }
+            snapshotted = true
 
             val loader = PathClassLoader(file.absolutePath, appContext.classLoader)
             val clazz = loader.loadClass(className)
@@ -436,10 +484,6 @@ class CsPluginManager(private val appContext: Context) {
                     CsStorage.log("Resources attach warning (${plugin.internalName}): ${t.message}")
                 }
             }
-
-            // Snapshot registered providers & extractors before calling load()
-            val beforeProviders = APIHolder.allProviders.withLock { APIHolder.allProviders.toSet() }
-            val beforeExtractors = extractorApis.withLock { extractorApis.toSet() }
 
             if (instance is Plugin) {
                 instance.load(appContext)
@@ -469,10 +513,24 @@ class CsPluginManager(private val appContext: Context) {
             )
             true
         } catch (t: Throwable) {
+            // Roll back any providers/extractors partially registered before the failure
+            if (snapshotted) {
+                try {
+                    APIHolder.allProviders.withLock {
+                        APIHolder.allProviders.removeAll { it !in beforeProviders }
+                    }
+                    extractorApis.withLock {
+                        extractorApis.removeAll { it !in beforeExtractors }
+                    }
+                } catch (_: Throwable) {
+                }
+            }
             val msg = "${t.javaClass.simpleName}: ${t.message ?: "load error"}"
             loadErrors[plugin.internalName] = msg
             CsStorage.log("Failed loading ${plugin.name}: $msg")
             false
+        } finally {
+            statePrefs.edit().remove(keyLoadingPlugin).commit()
         }
     }
 

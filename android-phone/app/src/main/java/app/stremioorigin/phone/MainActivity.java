@@ -44,6 +44,7 @@ public class MainActivity extends SDLActivity {
         copyAssets();
         writeVersion();
         super.onCreate(savedInstanceState);
+        com.lagradost.cloudstream3.CommonActivity.setActivity(this);
         VideoDiskCache.init(this);
         app.stremioorigin.phone.cloudstream.CloudStreamBridge.init(this);
         installStatus(getIntent()); uiWatchdog();
@@ -176,17 +177,65 @@ public class MainActivity extends SDLActivity {
        the Android side stuck: the main thread not answering for 5 s, its stack (and again if it stays stuck) */
     public static native void nativeLog(String line);
     static void logLine(String s) { try { nativeLog(s); } catch (Throwable e) { android.util.Log.i("StremioOrigin", s); } }
+    private static boolean isCloudStreamBgCrash(Thread t, Throwable ex) {
+        if (t == android.os.Looper.getMainLooper().getThread()) return false;
+        if (ex instanceof OutOfMemoryError) return false;
+        String tn = t.getName() != null ? t.getName() : "";
+        boolean pluginThread = tn.startsWith("cs3-") || tn.startsWith("DefaultDispatcher") || tn.startsWith("OkHttp");
+        boolean linkageErr = (ex instanceof NoClassDefFoundError) || (ex instanceof NoSuchMethodError)
+                || (ex instanceof NoSuchFieldError) || (ex instanceof IncompatibleClassChangeError)
+                || (ex instanceof VerifyError) || (ex instanceof AbstractMethodError)
+                || (ex instanceof UnsatisfiedLinkError);
+        if (pluginThread && linkageErr) return true;
+        Throwable cur = ex;
+        for (int depth = 0; cur != null && depth < 8; depth++) {
+            StackTraceElement[] frames = cur.getStackTrace();
+            if (frames != null) {
+                for (StackTraceElement f : frames) {
+                    String cn = f.getClassName();
+                    if (cn == null) continue;
+                    if (cn.startsWith("app.stremioorigin.phone.VideoDiskCache")
+                            || cn.startsWith("app.stremioorigin.phone.DownloadService")
+                            || cn.startsWith("app.stremioorigin.phone.CastService")
+                            || cn.startsWith("org.libsdl.")
+                            || cn.startsWith("org.videolan.")) {
+                        return false;
+                    }
+                    if (cn.startsWith("com.lagradost.")
+                            || cn.startsWith("com.recloudstream.")
+                            || cn.startsWith("org.jsoup.")
+                            || cn.startsWith("org.mozilla.javascript.")
+                            || cn.startsWith("app.stremioorigin.phone.cloudstream.CsStremioServer")
+                            || cn.startsWith("app.stremioorigin.phone.cloudstream.CsPluginManager")
+                            || app.stremioorigin.phone.cloudstream.CloudStreamBridge.isPluginClassName(cn)) {
+                        return true;
+                    }
+                }
+            }
+            cur = cur.getCause();
+        }
+        return false;
+    }
+
     private static void crashHook(final Context c) {
         final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((t, ex) -> {
+            String first = String.valueOf(ex).split("\n", 2)[0]; if (first.length() > 300) first = first.substring(0, 300);
             try (FileOutputStream o = new FileOutputStream(new File(c.getFilesDir(), "java_crash.txt"), true)) {
                 java.io.StringWriter w = new java.io.StringWriter(); ex.printStackTrace(new java.io.PrintWriter(w));
                 /* the record as the crash reports read it (core/crashrep.c): one "[crash] java <class>: <message>" line, then
                    the rest under other "[crash]" tags (only the first line starts a record) */
-                String first = String.valueOf(ex).split("\n", 2)[0]; if (first.length() > 300) first = first.substring(0, 300);
                 StringBuilder b = new StringBuilder("[crash] java " + first + "\n[crash] thread \"" + t.getName() + "\" version " + version(c) + " at " + new java.util.Date() + "\n");
                 int n = 0; for (String l : w.toString().split("\n")) { if (n++ > 120) break; b.append("[crash] trace ").append(l.replace("\t", "  ")).append('\n'); }
                 b.append("[crash] end\n"); o.write(b.toString().getBytes("UTF-8"));
+            } catch (Throwable e) { }
+            try {
+                if (isCloudStreamBgCrash(t, ex)) {
+                    app.stremioorigin.phone.cloudstream.CloudStreamBridge.logCrash(
+                        "Contained extension crash on [" + t.getName() + "]: " + first
+                    );
+                    return;
+                }
             } catch (Throwable e) { }
             if (prev != null) prev.uncaughtException(t, ex);
         });
@@ -686,7 +735,7 @@ public class MainActivity extends SDLActivity {
               tiltX += (x - tiltX) * 0.15f; tiltY += (y - tiltY) * 0.15f; } public void onAccuracyChanged(android.hardware.Sensor s, int a) { } };
         sm.registerListener(tiltL, g, android.hardware.SensorManager.SENSOR_DELAY_GAME); } catch (Throwable e) { } }
     @Override protected void onPause() { super.onPause(); tiltOn(false); resumedNow = false; }
-    @Override protected void onResume() { super.onResume(); resumedNow = true; tiltOn(true); if (pendingDir != null) { String d = pendingDir; pendingDir = null; if (writable(d)) { pickedDir = d; pickState = 2; } else pickState = 3; } }
+    @Override protected void onResume() { super.onResume(); com.lagradost.cloudstream3.CommonActivity.setActivity(this); resumedNow = true; tiltOn(true); if (pendingDir != null) { String d = pendingDir; pendingDir = null; if (writable(d)) { pickedDir = d; pickState = 2; } else pickState = 3; } }
     @Override protected void onStop() { super.onStop(); if (Build.VERSION.SDK_INT < 24 || !isInPictureInPictureMode()) { VideoPlane.pause(); if (wasPip) android.util.Log.i("StremioOrigin", "[pip] closed: the film stopped"); } wasPip = false; } /* (the small window closed: the app is stopped) */
     private boolean wasPip;
     /* the player tells when a film runs, so Android 12+ goes to picture in picture by itself on the way home */

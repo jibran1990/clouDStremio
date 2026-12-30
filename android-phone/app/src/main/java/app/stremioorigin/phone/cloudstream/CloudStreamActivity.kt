@@ -60,6 +60,7 @@ class CloudStreamActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.lagradost.cloudstream3.CommonActivity.activity = this
         CloudStreamBridge.init(this)
         val mgr = CloudStreamBridge.getManager()
         if (mgr == null) {
@@ -173,7 +174,15 @@ class CloudStreamActivity : Activity() {
         renderTab()
     }
 
+    override fun onResume() {
+        super.onResume()
+        com.lagradost.cloudstream3.CommonActivity.activity = this
+    }
+
     override fun onDestroy() {
+        if (com.lagradost.cloudstream3.CommonActivity.activity === this) {
+            com.lagradost.cloudstream3.CommonActivity.activity = null
+        }
         CloudStreamBridge.markDirty()
         scope.cancel()
         super.onDestroy()
@@ -659,6 +668,44 @@ class CloudStreamActivity : Activity() {
         })
         syncCard.addView(syncBtns)
         contentContainer.addView(syncCard)
+
+        val crashFile = java.io.File(filesDir, "java_crash.txt")
+        if (crashFile.exists() && crashFile.length() > 0L) {
+            val crashCard = cardLayout()
+            crashCard.addView(TextView(this).apply {
+                text = "Last Crash Report"
+                setTextColor(errColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                setPadding(0, 0, 0, dp(6))
+            })
+            val tail = try {
+                crashFile.readLines().takeLast(35).joinToString("\n")
+            } catch (_: Throwable) {
+                ""
+            }
+            crashCard.addView(TextView(this).apply {
+                text = tail
+                setTextColor(textMuted)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+                typeface = Typeface.MONOSPACE
+                setTextIsSelectable(true)
+            })
+            val cBtns = rowLayout().apply { setPadding(0, dp(8), 0, 0) }
+            cBtns.addView(actionButton("Copy Crash Log", false) {
+                val cb = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                val full = try { crashFile.readText().takeLast(12000) } catch (_: Throwable) { tail }
+                cb.setPrimaryClip(ClipData.newPlainText("Crash Log", full))
+                toast("Crash log copied")
+            })
+            cBtns.addView(space(8))
+            cBtns.addView(actionButton("Clear Crash", false) {
+                try { crashFile.delete() } catch (_: Throwable) {}
+                renderTab()
+            })
+            crashCard.addView(cBtns)
+            contentContainer.addView(crashCard)
+        }
 
         val logCard = cardLayout()
         logCard.addView(TextView(this).apply {

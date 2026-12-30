@@ -8,6 +8,8 @@ import java.lang.ref.WeakReference
  * Minimal host compatibility stub for extensions calling CommonActivity helpers.
  */
 object CommonActivity {
+    @JvmField
+    val `$stable`: Int = 8
     private var activityRef: WeakReference<Activity>? = null
 
     @JvmStatic
@@ -23,7 +25,17 @@ object CommonActivity {
     }
 
     @JvmStatic
+    fun showToast(resId: Int, duration: Int = Toast.LENGTH_SHORT) {
+        CloudStreamApp.showToast(resId, duration)
+    }
+
+    @JvmStatic
     fun showToast(activity: Activity?, message: String?, duration: Int = Toast.LENGTH_SHORT) {
         CloudStreamApp.showToast(message, duration)
+    }
+
+    @JvmStatic
+    fun showToast(activity: Activity?, resId: Int, duration: Int = Toast.LENGTH_SHORT) {
+        CloudStreamApp.showToast(resId, duration)
     }
 }
