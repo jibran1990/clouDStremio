@@ -40,7 +40,8 @@ case "$TARGET" in
 esac
 TC="$W/tc-$TARGET"; mkdir -p "$TC"
 case "$TARGET" in android-*)   # the NDK's own toolchain: c++_static, so the library needs no libc++_shared.so
-  NDK="${NDK:-$HOME/origin-build/android/sdk/ndk/27.2.12479018}"; NBIN="$NDK/toolchains/llvm/prebuilt/darwin-x86_64/bin"
+  HOST_TAG=$([ "$(uname -s)" = Darwin ] && echo darwin-x86_64 || echo linux-x86_64)
+  NDK="${NDK:-$HOME/origin-build/android/sdk/ndk/27.2.12479018}"; NBIN="$NDK/toolchains/llvm/prebuilt/$HOST_TAG/bin"
   printf '#!/bin/sh\nexec "%s" --target=%s "$@"\n' "$NBIN/clang++" "$TRIPLE" > "$TC/c++"; chmod 755 "$TC/c++"
   TCARGS=(-DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" -DANDROID_ABI="$ABI" -DANDROID_PLATFORM=android-24 -DANDROID_STL=c++_static) ;;
 *)

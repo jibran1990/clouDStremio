@@ -191,7 +191,16 @@ static void xp_act(int a, int b) { (void)a; (void)b; char buf[4000]; pplat_video
   const char *ls[14]; ls[0] = T("Built-in player"); ls[1] = T("Ask every time"); for (int i = 0; i < xpN; i++) ls[2 + i] = xpLb[i];
   const char *cur = store_get("extPlayer", ""); int ci = !cur[0] ? 0 : !strcmp(cur, "ask") ? 1 : 0; for (int i = 0; i < xpN; i++) if (!strcmp(cur, xpPk[i])) ci = 2 + i;
   choices_open(T("Play with"), ls, 2 + xpN, ci, xp_pick); }
-static void addon_open(int i, int b) { (void)b; adSel = i; ph_sheet_open(&adSheet); }
+static void addon_open(int i, int b) { (void)b;
+#if defined(SB_ANDROID) && defined(SB_PHONE)
+  extern int cloudstream_addon_is_local(const cJSON *ad);
+  const cJSON *ad = cJSON_GetArrayItem(sb_addons(), i);
+  if (cloudstream_addon_is_local(ad)) { pplat_cloudstream_open(); return; }
+#endif
+  adSel = i; ph_sheet_open(&adSheet); }
+#if defined(SB_ANDROID) && defined(SB_PHONE)
+static void cs_open_act(int a, int b) { (void)a; (void)b; pplat_cloudstream_open(); }
+#endif
 static void check_act(int a, int b) { (void)a; (void)b; update_check(1); }
 static void install_act(int a, int b) { (void)a; (void)b; update_install(); } /* downloaded, its SHA-256 checked, handed to the system's installer */
 static void news_act(int a, int b) { (void)a; (void)b; void ph_whatsnew_show(void); ph_whatsnew_show(); }
@@ -689,7 +698,13 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
         if (on) { act_row(y, NULL, 0, T("Remove the TMDB key"), T("Titles and descriptions go back to English"), tmdb_act, 0); y += RH; } }
       if (keyRow) y = gTop + gH + 30; break; }
     case P_ADDONS: { title = T("Addons"); cJSON *list = sb_addons(); int n = cJSON_GetArraySize(list), i = 0; const cJSON *ad;
+#if defined(SB_ANDROID) && defined(SB_PHONE)
+      char csSub[160]; pplat_cloudstream_summary(csSub, (int)sizeof csSub);
+      if (!csSub[0]) snprintf(csSub, sizeof csSub, "Manage CloudStream repos and .cs3 extensions");
+      grp(y, 3); act_row(y, "st_add", TINT_GREEN, T("Add an addon"), T("From its link"), add_act, 0); y += RH; act_row(y, "st_addon", TINT_PINK, S.syncing ? T("Syncing…") : T("Sync addons now"), T("Fetch your addon list from your account"), sync_act, 0); y += RH; act_row(y, "st_addon", TINT_PURPLE, "CloudStream Extensions", csSub, cs_open_act, 0); y = grp_end();
+#else
       grp(y, 2); act_row(y, "st_add", TINT_GREEN, T("Add an addon"), T("From its link"), add_act, 0); y += RH; act_row(y, "st_addon", TINT_PINK, S.syncing ? T("Syncing…") : T("Sync addons now"), T("Fetch your addon list from your account"), sync_act, 0); y = grp_end();
+#endif
       if (n) { grp(y, n); cJSON_ArrayForEach(ad, list) { const cJSON *mf = js_obj(ad, "manifest"); const char *nm = js_str(mf, "name", js_str(ad, "transportUrl", "?")); char ds[300]; snprintf(ds, sizeof ds, "%s", js_str(mf, "description", ""));
           if (js_bool(js_obj(mf, "behaviorHints"), "adult", 0)) { size_t L = strlen(ds); snprintf(ds + L, sizeof ds - L, "%s%s", L ? "   " : "", T("Adult content")); } /* the manifest's own warning */
           rres = 150; row_base(y, NULL, 0, nm, ds, RH); if (!sb_addon_on(ad)) text_draw(T("Off"), gx + gw - 26 - 32 - 14, y + RH / 2 - text_line_height(F_SMALL) / 2.0f, F_SMALL, 700, TXT3, 0, 0, ALIGN_END); icon_draw("ph_chev", gx + gw - 26 - 32, y + RH / 2 - 16, 32, WHITE_A(100)); hit_act(gx, y, gw, RH, addon_open, i, 0); y += RH; i++; } /* a tap: its own sheet */ y = grp_end(); }

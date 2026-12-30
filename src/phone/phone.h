@@ -187,6 +187,10 @@ extern float KB_H;                   /* the keyboard's height in units: what sit
 int   pplat_open_player(const char *url, const char *title, const char *headers, double startSec, const char *key);
 int   pplat_open_external(const char *url, const char *title);
 int   pplat_open_url(const char *url);
+int   pplat_cloudstream_port(void);
+void  pplat_cloudstream_open(void);
+int   pplat_cloudstream_take_dirty(void);
+void  pplat_cloudstream_summary(char *out, int cap);
 int   pplat_open_external_with(const char *url, const char *title, const char *pkg); /* pkg "" : the phone's chooser */
 int   pplat_video_players(char *out, int cap);  /* "label\tpackage\n" lines */
 void  ph_play_external(const Stream *s, const char *title); /* in the chosen app (Settings), a torrent through the engine's own address */

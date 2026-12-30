@@ -2,6 +2,9 @@
 #include <pthread.h>
 #include "core/notify.h"
 #include "core/stremio.h"
+#if defined(SB_ANDROID) && defined(SB_PHONE)
+#include "core/cloudstream_addon.h"
+#endif
 #include "core/scrobble.h"
 #include "core/traktrows.h"
 #include "core/traktwatch.h"
@@ -103,8 +106,15 @@ void sb_logout(void) {
 }
 static unsigned adGen; static int adGenOk; /* (see addon_gen) */
 void sb_forget_local(void) { profiles_account_leave(); /* (this account's profiles parked under its id, main in use: what follows is main's and the account's) */ if (scrobble_state() != TRAKT_OFF) scrobble_unlink(); tw_forget(); traktrows_forget(); store_remove("notifs"); /* (another account's new episodes and Trakt rows never show to the next one) */ /* (Trakt goes with the account: connected under it, never left for the next one) */ store_remove("authKey"); store_remove("user"); store_remove("addons"); store_remove("lib"); store_remove("streams"); store_flush(); lib_invalidate(); adGenOk = 0; }
-/* addons */
-cJSON *sb_addons(void) { cJSON *a = store_node("addons"); return cJSON_IsArray(a) ? a : NULL; }
+/* addons: account's list without device-local virtual addons */
+static cJSON *sb_addons_account(void) { cJSON *a = store_node("addons"); return cJSON_IsArray(a) ? a : NULL; }
+cJSON *sb_addons(void) {
+#if defined(SB_ANDROID) && defined(SB_PHONE)
+  return cloudstream_addons_merge(sb_addons_account());
+#else
+  return sb_addons_account();
+#endif
+}
 /* a number for the addons as they are set up now (their addresses, which carry their configuration): the title
    pages kept in memory and on disk belong to one; set up again on any device, the old copies are not used (an addon
    that puts streams in its title pages would hand out the old configuration's, which it calls obsolete) */
@@ -119,7 +129,11 @@ static unsigned addon_gen(void) {
    addon list. Off, it gives that person no rows, metadata, streams or new episodes */
 void sb_addon_key(const cJSON *a, char *out, size_t cap) { const char *id = js_str(js_obj(a, "manifest"), "id", NULL); copy_str(out, cap, id && *id ? id : js_str(a, "transportUrl", "")); }
 unsigned sb_addons_sig(void) { unsigned h = 2166136261u; cJSON *l = sb_addons(); const cJSON *a; if (l) cJSON_ArrayForEach(a, l) { if (!sb_addon_on(a)) continue; char k[300]; sb_addon_key(a, k, sizeof k); for (const char *p = k; *p; p++) h = (h ^ (unsigned char)*p) * 16777619u; h = (h ^ 0x2c) * 16777619u; } return h; } /* the addons on now (the profile in use's), as one number */
-int sb_addon_on(const cJSON *a) { char k[300], sk[320]; sb_addon_key(a, k, sizeof k); snprintf(sk, sizeof sk, "adOn_%s", k); return strcmp(store_get(sk, "true"), "false") != 0; }
+int sb_addon_on(const cJSON *a) {
+#if defined(SB_ANDROID) && defined(SB_PHONE)
+  if (cloudstream_addon_is_local(a)) return 1;
+#endif
+  char k[300], sk[320]; sb_addon_key(a, k, sizeof k); snprintf(sk, sizeof sk, "adOn_%s", k); return strcmp(store_get(sk, "true"), "false") != 0; }
 typedef struct { void (*cb)(int, void *); void *ud; } ChBox;
 /* the last sync's outcome: how many addons came in and went out (by address) */
 static int addAdded, addRemoved;
@@ -130,7 +144,7 @@ static void on_addons(int st, const unsigned char *b, size_t n, void *ud) {
   int changed = 0; addAdded = addRemoved = 0;
   if (!got || !cJSON_GetArraySize(got)) { changed = -1; fprintf(stderr, "[addons] sync failed (%d%s)\n", st, j ? ", no addon list" : ""); } /* no answer: said so, never "up to date" */
   else {
-    char *next = cJSON_PrintUnformatted(got); cJSON *cur = sb_addons(); char *curs = cur ? cJSON_PrintUnformatted(cur) : NULL;
+    char *next = cJSON_PrintUnformatted(got); cJSON *cur = sb_addons_account(); char *curs = cur ? cJSON_PrintUnformatted(cur) : NULL;
     if (!curs || strcmp(curs, next)) {
       const cJSON *a; cJSON_ArrayForEach(a, got) if (!cur || !has_addon(cur, js_str(a, "transportUrl", ""))) addAdded++;
       if (cur) cJSON_ArrayForEach(a, cur) if (!has_addon(got, js_str(a, "transportUrl", ""))) addRemoved++;
@@ -150,20 +164,24 @@ static void on_set(int st, const unsigned char *b, size_t n, void *ud) { (void)b
 static void addons_send(cJSON *list, void (*cb)(int, void *), void *ud) {
   store_set_node("addons", list); store_flush();
   const char *ak = sb_auth_key(); if (!ak) { if (cb) cb(1, ud); return; } /* signed out: kept on this device only */
-  cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "authKey", ak); cJSON_AddItemToObject(o, "addons", cJSON_Duplicate(sb_addons(), 1)); char *body = cJSON_PrintUnformatted(o); cJSON_Delete(o);
+  cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "authKey", ak); cJSON_AddItemToObject(o, "addons", cJSON_Duplicate(sb_addons_account(), 1)); char *body = cJSON_PrintUnformatted(o); cJSON_Delete(o);
   ChBox *x = malloc(sizeof *x); x->cb = cb; x->ud = ud; net_post_json(STREMIO_API "/api/addonCollectionSet", body, on_set, x); free(body); }
-int sb_addon_protected(const cJSON *a) { return js_bool(js_obj(a, "flags"), "protected", 0) || !strcmp(js_str(js_obj(a, "manifest"), "id", ""), "com.linvo.cinemeta"); }
+int sb_addon_protected(const cJSON *a) {
+#if defined(SB_ANDROID) && defined(SB_PHONE)
+  if (cloudstream_addon_is_local(a)) return 1;
+#endif
+  return js_bool(js_obj(a, "flags"), "protected", 0) || !strcmp(js_str(js_obj(a, "manifest"), "id", ""), "com.linvo.cinemeta"); }
 void sb_addon_remove(int i, void (*cb)(int ok, void *ud), void *ud) {
-  cJSON *cur = sb_addons(); if (!cur || i < 0 || i >= cJSON_GetArraySize(cur)) { if (cb) cb(0, ud); return; }
+  cJSON *cur = sb_addons_account(); if (!cur || i < 0 || i >= cJSON_GetArraySize(cur)) { if (cb) cb(0, ud); return; }
   cJSON *list = cJSON_Duplicate(cur, 1); cJSON_DeleteItemFromArray(list, i); addons_send(list, cb, ud); }
 void sb_addon_move(int i, int to, void (*cb)(int ok, void *ud), void *ud) {
-  cJSON *cur = sb_addons(); int n = cur ? cJSON_GetArraySize(cur) : 0; if (i < 0 || i >= n || to < 0 || to >= n || i == to) { if (cb) cb(0, ud); return; }
+  cJSON *cur = sb_addons_account(); int n = cur ? cJSON_GetArraySize(cur) : 0; if (i < 0 || i >= n || to < 0 || to >= n || i == to) { if (cb) cb(0, ud); return; }
   cJSON *list = cJSON_Duplicate(cur, 1); cJSON *it = cJSON_DetachItemFromArray(list, i); cJSON_InsertItemInArray(list, to, it); addons_send(list, cb, ud); }
 /* an addon added by its link (".../manifest.json", or "stremio://..."): its manifest fetched, the addon put last */
 typedef struct { void (*cb)(int, void *); void *ud; char url[1024]; } AddBox;
 static void on_manifest(int st, const unsigned char *b, size_t n, void *ud) { (void)n; AddBox *x = ud; cJSON *m = st == 200 ? net_json(b) : NULL;
   if (!m || !js_str(m, "id", NULL)) { net_json_free(m); if (x->cb) x->cb(0, x->ud); free(x); return; }
-  cJSON *list = sb_addons() ? cJSON_Duplicate(sb_addons(), 1) : cJSON_CreateArray(); const cJSON *ad; int at = 0, dup = -1;
+  cJSON *list = sb_addons_account() ? cJSON_Duplicate(sb_addons_account(), 1) : cJSON_CreateArray(); const cJSON *ad; int at = 0, dup = -1;
   cJSON_ArrayForEach(ad, list) { if (!strcmp(js_str(ad, "transportUrl", ""), x->url)) dup = at; at++; } if (dup >= 0) cJSON_DeleteItemFromArray(list, dup);
   cJSON *e = cJSON_CreateObject(); cJSON_AddStringToObject(e, "transportUrl", x->url); cJSON_AddStringToObject(e, "transportName", ""); cJSON_AddItemToObject(e, "manifest", cJSON_Duplicate(m, 1)); cJSON_AddItemToArray(list, e);
   net_json_free(m); addons_send(list, x->cb, x->ud); free(x); }

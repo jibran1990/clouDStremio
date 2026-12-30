@@ -44,6 +44,7 @@ public class MainActivity extends SDLActivity {
         copyAssets();
         writeVersion();
         super.onCreate(savedInstanceState);
+        app.stremioorigin.phone.cloudstream.CloudStreamBridge.init(this);
         installStatus(getIntent()); uiWatchdog();
         if (env != null && env.contains("SB_TEST_JCRASH")) new Thread(() -> { try { Thread.sleep(6000); } catch (InterruptedException e) { } throw new IllegalStateException("test: a Java crash, on purpose"); }, "test-crash").start(); /* (development: proves the Java crash log) */
         if (Build.VERSION.SDK_INT >= 31) getSplashScreen().setOnExitAnimationListener(v -> v.remove()); /* the system's start card goes at once: the app's own start screen takes over */
@@ -130,6 +131,7 @@ public class MainActivity extends SDLActivity {
 
     @Override
     protected void onDestroy() {
+        app.stremioorigin.phone.cloudstream.CloudStreamBridge.stop();
         if (self == this) {
             self = null;
         }
@@ -686,4 +688,14 @@ public class MainActivity extends SDLActivity {
     private boolean wasPip;
     /* the player tells when a film runs, so Android 12+ goes to picture in picture by itself on the way home */
     public static void vPipUpdate() { final MainActivity a = self; if (a == null || Build.VERSION.SDK_INT < 26) return; a.runOnUiThread(() -> { try { a.setPictureInPictureParams(a.pipParams()); } catch (Throwable t) { } }); }
+
+    /* ---- Built-in CloudStream (.cs3) extensions bridge (called from plat_phone_android.c) ---- */
+    public static int cloudStreamPort() { return app.stremioorigin.phone.cloudstream.CloudStreamBridge.port(); }
+    public static void cloudStreamOpen() {
+        MainActivity a = self;
+        if (a == null) return;
+        a.runOnUiThread(() -> app.stremioorigin.phone.cloudstream.CloudStreamBridge.openUi(a));
+    }
+    public static boolean cloudStreamTakeDirty() { return app.stremioorigin.phone.cloudstream.CloudStreamBridge.takeDirty(); }
+    public static String cloudStreamSummary() { return app.stremioorigin.phone.cloudstream.CloudStreamBridge.summary(); }
 }

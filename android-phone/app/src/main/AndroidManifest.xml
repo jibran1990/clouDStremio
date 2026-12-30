@@ -60,6 +60,13 @@
         <receiver android:name="app.stremioorigin.phone.UpdatedReceiver" android:exported="false">
             <intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>
         </receiver>
+        <!-- Built-in CloudStream (.cs3) extension manager (supports phone touch & TV D-pad) -->
+        <activity
+            android:name="app.stremioorigin.phone.cloudstream.CloudStreamActivity"
+            android:exported="false"
+            android:screenOrientation="unspecified"
+            android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density|fontScale"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
     </application>
 
 </manifest>

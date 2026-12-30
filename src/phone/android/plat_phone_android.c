@@ -309,3 +309,38 @@ int video_draws_pictures(void) { return 1; }
 /* the TV's link kept while the app is out of sight (cast.c: on while linked, off after 20 min with nothing playing): the
    cast service stays in the foreground, its notification paused, or Android freezes the app and the TV loses the phone */
 void pplat_cast_link(int on) { JNIEnv *e = env(); jmethodID m = sm(e, "castLink", "(Z)V"); if (m) { (*e)->CallStaticVoidMethod(e, cls(e), m, (jboolean)(on != 0)); if ((*e)->ExceptionCheck(e)) (*e)->ExceptionClear(e); } }
+
+/* ---- Built-in CloudStream (.cs3) extensions bridge ---- */
+int pplat_cloudstream_port(void) {
+  JNIEnv *e = env();
+  jmethodID m = sm(e, "cloudStreamPort", "()I");
+  if (!m) return 0;
+  jint p = (*e)->CallStaticIntMethod(e, cls(e), m);
+  if ((*e)->ExceptionCheck(e)) { (*e)->ExceptionClear(e); return 0; }
+  return (int)p;
+}
+void pplat_cloudstream_open(void) {
+  JNIEnv *e = env();
+  jmethodID m = sm(e, "cloudStreamOpen", "()V");
+  if (!m) return;
+  (*e)->CallStaticVoidMethod(e, cls(e), m);
+  if ((*e)->ExceptionCheck(e)) (*e)->ExceptionClear(e);
+}
+int pplat_cloudstream_take_dirty(void) {
+  JNIEnv *e = env();
+  jmethodID m = sm(e, "cloudStreamTakeDirty", "()Z");
+  if (!m) return 0;
+  jboolean d = (*e)->CallStaticBooleanMethod(e, cls(e), m);
+  if ((*e)->ExceptionCheck(e)) { (*e)->ExceptionClear(e); return 0; }
+  return d != 0;
+}
+void pplat_cloudstream_summary(char *out, int cap) {
+  if (cap <= 0) return;
+  out[0] = 0;
+  JNIEnv *e = env();
+  jmethodID m = sm(e, "cloudStreamSummary", "()Ljava/lang/String;");
+  if (!m) return;
+  jstring s = (jstring)(*e)->CallStaticObjectMethod(e, cls(e), m);
+  if ((*e)->ExceptionCheck(e)) { (*e)->ExceptionClear(e); return; }
+  jstr_copy(e, s, out, (size_t)cap);
+}
