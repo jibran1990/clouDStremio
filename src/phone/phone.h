@@ -191,6 +191,9 @@ int   pplat_cloudstream_port(void);
 void  pplat_cloudstream_open(void);
 int   pplat_cloudstream_take_dirty(void);
 void  pplat_cloudstream_summary(char *out, int cap);
+void  pplat_video_cache_set_mb(int mb);
+long long pplat_video_cache_used_bytes(void);
+long long pplat_video_cache_clear(void);
 int   pplat_open_external_with(const char *url, const char *title, const char *pkg); /* pkg "" : the phone's chooser */
 int   pplat_video_players(char *out, int cap);  /* "label\tpackage\n" lines */
 void  ph_play_external(const Stream *s, const char *title); /* in the chosen app (Settings), a torrent through the engine's own address */

@@ -191,6 +191,18 @@ static void xp_act(int a, int b) { (void)a; (void)b; char buf[4000]; pplat_video
   const char *ls[14]; ls[0] = T("Built-in player"); ls[1] = T("Ask every time"); for (int i = 0; i < xpN; i++) ls[2 + i] = xpLb[i];
   const char *cur = store_get("extPlayer", ""); int ci = !cur[0] ? 0 : !strcmp(cur, "ask") ? 1 : 0; for (int i = 0; i < xpN; i++) if (!strcmp(cur, xpPk[i])) ci = 2 + i;
   choices_open(T("Play with"), ls, 2 + xpN, ci, xp_pick); }
+#if defined(SB_ANDROID) && defined(SB_PHONE)
+static Uint32 vcUsedAt;
+static long long vcUsedBytes;
+static void vcache_clear_act(int a, int b) {
+  (void)a; (void)b;
+  long long freed = pplat_video_cache_clear();
+  vcUsedAt = 0; vcUsedBytes = 0;
+  char msg[96];
+  snprintf(msg, sizeof msg, freed > 0 ? "Cleared %lld MB video cache" : "Video cache is already empty", freed / (1024LL * 1024LL));
+  toast(msg, 2200, NULL);
+}
+#endif
 static void addon_open(int i, int b) { (void)b;
 #if defined(SB_ANDROID) && defined(SB_PHONE)
   extern int cloudstream_addon_is_local(const cJSON *ad);
@@ -635,6 +647,25 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
       nav_row(y, "st_subs", TINT_BLUE, T("Subtitles"), NULL, P_SUBS); y += RH;
       aud_row(y); y = grp_end(); /* (the audio language itself, no page of its own) */
       { static const Opt TC[] = { { "auto", "Automatic" }, { "tcp", "TCP only" } }; grp(y, 1); ch_row(y, T("Torrent connections"), NULL, "p2pTcpOnly", TC, N(TC), "auto"); y = grp_end(); } /* (TCP only: torrents on some mobile 4G / 5G routers) */
+#if defined(SB_ANDROID) && defined(SB_PHONE)
+      {
+        static const Opt VC[] = { { "0", "Off" }, { "512", "512 MB" }, { "1024", "1 GB" }, { "2048", "2 GB" }, { "4096", "4 GB" } };
+        static int lastVcMb = -1;
+        int curVcMb = atoi(store_get("videoCacheMb", "1024"));
+        if (curVcMb != lastVcMb) { lastVcMb = curVcMb; pplat_video_cache_set_mb(curVcMb); vcUsedAt = 0; }
+        Uint32 vcNow = SDL_GetTicks();
+        if (!vcUsedAt || vcNow - vcUsedAt > 1000) { vcUsedAt = vcNow | 1; vcUsedBytes = pplat_video_cache_used_bytes(); }
+        long long used = vcUsedBytes;
+        char ustr[96];
+        if (used >= 1024LL * 1024LL) snprintf(ustr, sizeof ustr, "%lld MB used · 12 MB read-ahead", used / (1024LL * 1024LL));
+        else if (used > 0) snprintf(ustr, sizeof ustr, "< 1 MB used · 12 MB read-ahead");
+        else snprintf(ustr, sizeof ustr, "Empty · 12 MB read-ahead");
+        grp(y, 2);
+        ch_row(y, "Video cache on disk", "Caches streams locally for smooth playback", "videoCacheMb", VC, N(VC), "1024"); y += RH;
+        act_row(y, "st_out", TINT_ORANGE, "Clear video cache", ustr, vcache_clear_act, 0);
+        y = grp_end();
+      }
+#endif
       break; }
     case P_SUBS: title = T("Subtitles"); y = sub_preview(y); grp(y, 11);
       ch_row(y, T("Default subtitles"), NULL, "subsLang", LANGS, N(LANGS), ""); y += RH;

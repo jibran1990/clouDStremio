@@ -44,6 +44,7 @@ public class MainActivity extends SDLActivity {
         copyAssets();
         writeVersion();
         super.onCreate(savedInstanceState);
+        VideoDiskCache.init(this);
         app.stremioorigin.phone.cloudstream.CloudStreamBridge.init(this);
         installStatus(getIntent()); uiWatchdog();
         if (env != null && env.contains("SB_TEST_JCRASH")) new Thread(() -> { try { Thread.sleep(6000); } catch (InterruptedException e) { } throw new IllegalStateException("test: a Java crash, on purpose"); }, "test-crash").start(); /* (development: proves the Java crash log) */
@@ -131,6 +132,7 @@ public class MainActivity extends SDLActivity {
 
     @Override
     protected void onDestroy() {
+        VideoDiskCache.stop();
         app.stremioorigin.phone.cloudstream.CloudStreamBridge.stop();
         if (self == this) {
             self = null;
@@ -698,4 +700,9 @@ public class MainActivity extends SDLActivity {
     }
     public static boolean cloudStreamTakeDirty() { return app.stremioorigin.phone.cloudstream.CloudStreamBridge.takeDirty(); }
     public static String cloudStreamSummary() { return app.stremioorigin.phone.cloudstream.CloudStreamBridge.summary(); }
+
+    /* ---- Disk video cache controls (called from plat_phone_android.c) ---- */
+    public static void videoCacheSetMb(int mb) { VideoDiskCache.setMaxMb(self, mb); }
+    public static long videoCacheUsedBytes() { return VideoDiskCache.usedBytes(); }
+    public static long videoCacheClear() { return VideoDiskCache.clear(); }
 }

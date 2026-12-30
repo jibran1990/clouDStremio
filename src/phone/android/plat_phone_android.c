@@ -344,3 +344,28 @@ void pplat_cloudstream_summary(char *out, int cap) {
   if ((*e)->ExceptionCheck(e)) { (*e)->ExceptionClear(e); return; }
   jstr_copy(e, s, out, (size_t)cap);
 }
+
+/* ---- Disk video cache controls ---- */
+void pplat_video_cache_set_mb(int mb) {
+  JNIEnv *e = env();
+  jmethodID m = sm(e, "videoCacheSetMb", "(I)V");
+  if (!m) return;
+  (*e)->CallStaticVoidMethod(e, cls(e), m, (jint)mb);
+  if ((*e)->ExceptionCheck(e)) (*e)->ExceptionClear(e);
+}
+long long pplat_video_cache_used_bytes(void) {
+  JNIEnv *e = env();
+  jmethodID m = sm(e, "videoCacheUsedBytes", "()J");
+  if (!m) return 0;
+  jlong b = (*e)->CallStaticLongMethod(e, cls(e), m);
+  if ((*e)->ExceptionCheck(e)) { (*e)->ExceptionClear(e); return 0; }
+  return (long long)b;
+}
+long long pplat_video_cache_clear(void) {
+  JNIEnv *e = env();
+  jmethodID m = sm(e, "videoCacheClear", "()J");
+  if (!m) return 0;
+  jlong b = (*e)->CallStaticLongMethod(e, cls(e), m);
+  if ((*e)->ExceptionCheck(e)) { (*e)->ExceptionClear(e); return 0; }
+  return (long long)b;
+}

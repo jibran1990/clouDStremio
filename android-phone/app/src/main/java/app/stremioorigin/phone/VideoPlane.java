@@ -70,7 +70,7 @@ public final class VideoPlane {
         if (a == null) return; if (vlc != null) { if (player == null) fresh(); return; } /* (made once; after a stream was let go, only a new player) */
         ArrayList<String> o = new ArrayList<>();
         o.add("--audio-time-stretch"); o.add("--avcodec-skiploopfilter=0"); o.add("--avcodec-skip-frame=0"); o.add("--avcodec-skip-idct=0"); o.add("--no-avcodec-corrupted"); /* (the edges of the blocks smoothed; a picture missing what it is built on is dropped, never shown as coloured blocks: a start, a seek, a torrent catching up) */
-        o.add("--network-caching=1500"); o.add("--deinterlace=0"); o.add("--no-sub-autodetect-file");
+        o.add("--network-caching=4000"); o.add("--file-caching=500"); o.add("--deinterlace=0"); o.add("--no-sub-autodetect-file");
         o.add("--freetype-rel-fontsize=16"); o.add("--freetype-color=16777215"); o.add("--freetype-background-opacity=0");
         vlc = new LibVLC(a, o);
         events = ev -> {
@@ -208,13 +208,27 @@ public final class VideoPlane {
         try { IVLCVout out = player.getVLCVout(); if (out.areViewsAttached()) out.detachViews(); out.setVideoView(view); out.attachViews(layoutL); if (view.getWidth() > 0 && view.getHeight() > 0) out.setWindowSize(view.getWidth(), view.getHeight()); } catch (Throwable e) { }
         if (!userPaused) player.play(); }
     public static void load(final String url, final String headers, final long startMs) {
-        userPaused = false; evOpenAt = System.nanoTime(); evPic = false; evBufAt = 0; run(() -> { lastUrl = url; retries = 0; stalls = 0;
+        userPaused = false; evOpenAt = System.nanoTime(); evPic = false; evBufAt = 0; run(() -> {
+            final String playUrl = VideoDiskCache.wrapUrl(url, headers);
+            lastUrl = playUrl; retries = 0; stalls = 0;
             ensure(); if (player == null) return; fresh(); if (player == null) return; /* (the stream before let go off the main thread) */
-            Media m = new Media(vlc, Uri.parse(url));
+            Media m = new Media(vlc, Uri.parse(playUrl));
             swDecode = false; placeView(); m.setHWDecoderEnabled(true, false);
             m.addOption(":http-user-agent=StremioOrigin/0.1 (Android; phone)");
             m.addOption(":sub-language=none"); m.addOption(":sub-track=-1"); /* no subtitles of its own choosing: the player shows the ones you picked */
-            if (url.startsWith("file:")) { m.addOption(":file-caching=150"); } /* a file on the phone: a small read-ahead, seeks resolve at once */
+            if (headers != null && !headers.isEmpty() && playUrl.equals(url)) {
+                for (String ln : headers.split("\n")) {
+                    int c = ln.indexOf(':');
+                    if (c <= 0) continue;
+                    String k = ln.substring(0, c).trim().toLowerCase(java.util.Locale.ROOT);
+                    String v = ln.substring(c + 1).trim();
+                    if (k.equals("referer") && !v.isEmpty()) m.addOption(":http-referrer=" + v);
+                    else if (k.equals("user-agent") && !v.isEmpty()) m.addOption(":http-user-agent=" + v);
+                }
+            }
+            if (playUrl.startsWith("file:")) { m.addOption(":file-caching=150"); } /* a file on the phone: a small read-ahead, seeks resolve at once */
+            else if (playUrl.startsWith("http://127.0.0.1")) { m.addOption(":network-caching=1000"); } /* local disk cache proxy: fast local reads */
+            else { m.addOption(":network-caching=4000"); }
             if (startMs > 0) m.addOption(":start-time=" + (startMs / 1000.0));
             player.setMedia(m); m.release();
             error = ""; live = 0; vw = vh = 0; sarN = sarD = 1; pinchK = -1; pos = startMs; dur = 0; posAt = 0; buffering = 0; state = 1; spuWanted = -2; recoveries = 0; vouts = 0;
@@ -222,7 +236,7 @@ public final class VideoPlane {
             playWhenTurned(System.nanoTime()); /* (the film starts once the phone is sideways and its surface is there: started in the middle of the turn, its output failed on the surface being replaced and the picture stayed black) */
         });
     }
-    public static void unload() { run(() -> { lastUrl = null; /* (let go: nothing may open it again, not a recovery posted by the release thread, a retry or the surface coming back; it played on, unseen and heard) */ retire(); if (vlc != null && view != null) fresh(); /* (stopped off the main thread; a fresh one waiting) */ live = 0; state = 0; MainActivity.vPipUpdate(); if (view != null) { view.animate().cancel(); view.setTranslationX(0); view.setTranslationY(0); view.setScaleX(1); view.setScaleY(1); } boxed = false; state = 0; live = 0; error = ""; }); } /* (the player turns the screen back when it closes) */
+    public static void unload() { VideoDiskCache.onPlaybackStopped(); run(() -> { lastUrl = null; /* (let go: nothing may open it again, not a recovery posted by the release thread, a retry or the surface coming back; it played on, unseen and heard) */ retire(); if (vlc != null && view != null) fresh(); /* (stopped off the main thread; a fresh one waiting) */ live = 0; state = 0; MainActivity.vPipUpdate(); if (view != null) { view.animate().cancel(); view.setTranslationX(0); view.setTranslationY(0); view.setScaleX(1); view.setScaleY(1); } boxed = false; state = 0; live = 0; error = ""; }); } /* (the player turns the screen back when it closes) */
     private static volatile boolean userPaused; /* paused by hand: the stall watch leaves it alone */
     public static void play() { userPaused = false; posAt = System.nanoTime(); run(() -> { if (player != null) player.play(); }); }
     public static void pause() { userPaused = true; { StackTraceElement[] st = new Throwable().getStackTrace(); android.util.Log.i("StremioOrigin", "[video] pause, from " + (st.length > 1 ? st[1].getMethodName() : "?") + (st.length > 2 ? " < " + st[2].getMethodName() : "")); } run(() -> { if (player != null) player.pause(); }); }
