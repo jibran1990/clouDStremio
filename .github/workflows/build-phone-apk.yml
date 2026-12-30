@@ -58,6 +58,7 @@ jobs:
             printf '%s' "$ANDROID_JKS_B64" | tr -d '\r\n ' | base64 -d > "$KS"
             PASS="$(printf '%s' "$ANDROID_JKS_PASS" | tr -d '\r\n')"
             printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=phone\nkeyPassword=%s\n' "$KS" "$PASS" "$PASS" > "$PROPS"
+            echo "Using persistent repository signing keystore"
           else
             PASS="$(openssl rand -hex 12)"
             keytool -genkeypair -keystore "$KS" -storetype PKCS12 -alias phone \

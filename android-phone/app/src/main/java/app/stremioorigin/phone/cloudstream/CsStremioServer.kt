@@ -335,7 +335,7 @@ class CsStremioServer(private val manager: CsPluginManager) {
                 ?: return JSONObject().put("streams", streams)
             val dataUrl = resolveDirectData(api, parsed.second)
             if (dataUrl != null) {
-                val results = fetchLinks(api, dataUrl)
+                val results = dedupeAndSortStreams(fetchLinks(api, dataUrl))
                 for (r in results) streams.put(r)
             }
             return JSONObject().put("streams", streams)
@@ -375,11 +375,84 @@ class CsStremioServer(private val manager: CsPluginManager) {
                     }
                 }.awaitAll().flatten()
             }
-            for (obj in collected) streams.put(obj)
-            CsStorage.log("Found ${collected.size} stream(s) for ${meta.title}")
+            val uniqueSorted = dedupeAndSortStreams(collected)
+            val dropped = collected.size - uniqueSorted.size
+            for (obj in uniqueSorted) streams.put(obj)
+            CsStorage.log(
+                "Found ${uniqueSorted.size} unique stream(s) for ${meta.title}" +
+                    if (dropped > 0) " (deduped $dropped duplicate(s))" else ""
+            )
         }
         return JSONObject().put("streams", streams)
     }
+
+    private fun dedupeAndSortStreams(items: List<JSONObject>): List<JSONObject> {
+        if (items.isEmpty()) return emptyList()
+        val byUrl = LinkedHashMap<String, JSONObject>()
+        for (obj in items) {
+            val rawUrl = obj.optString("url").trim()
+            if (rawUrl.isEmpty()) continue
+            val key = canonicalStreamKey(rawUrl)
+            val existing = byUrl[key]
+            if (existing == null || streamRankScore(obj) > streamRankScore(existing)) {
+                byUrl[key] = obj
+            }
+        }
+        return byUrl.values.sortedWith(
+            compareByDescending<JSONObject> { streamQualityScore(it) }
+                .thenByDescending { streamHostScore(it) }
+                .thenBy { it.optString("title") }
+        )
+    }
+
+    private fun canonicalStreamKey(url: String): String {
+        if (url.startsWith("magnet:", ignoreCase = true)) {
+            val btih = Regex("xt=urn:btih:([A-Za-z0-9]+)", RegexOption.IGNORE_CASE).find(url)?.groupValues?.get(1)
+            return if (btih != null) "magnet:${btih.lowercase(Locale.US)}" else url.lowercase(Locale.US)
+        }
+        return url.substringBefore("#").trimEnd('/').let { clean ->
+            try {
+                val u = URL(clean)
+                val portPart = if (u.port > 0 && u.port != u.defaultPort) ":${u.port}" else ""
+                val queryPart = if (!u.query.isNullOrEmpty()) "?${u.query}" else ""
+                "${u.protocol.lowercase(Locale.US)}://${u.host.lowercase(Locale.US)}$portPart${u.path.trimEnd('/')}$queryPart"
+            } catch (_: Throwable) {
+                clean
+            }
+        }
+    }
+
+    private fun streamQualityScore(obj: JSONObject): Int {
+        val text = "${obj.optString("name")} ${obj.optString("title")} ${obj.optString("url")}".lowercase(Locale.US)
+        return when {
+            text.contains("2160p") || text.contains("4k") || text.contains("uhd") -> 2160
+            text.contains("1440p") || text.contains("2k") -> 1440
+            text.contains("1080p") || text.contains("fhd") -> 1080
+            text.contains("720p") -> 720
+            text.contains("480p") -> 480
+            text.contains("360p") -> 360
+            else -> 0
+        }
+    }
+
+    private fun streamHostScore(obj: JSONObject): Int {
+        val url = obj.optString("url").lowercase(Locale.US)
+        val title = obj.optString("title").lowercase(Locale.US)
+        return when {
+            url.startsWith("magnet:") -> -10
+            url.contains("pixeldrain.") || title.contains("pixeldrain") -> 100
+            url.contains("r2.dev") || url.contains("r2.cloudflarestorage.com") || title.contains("r2") -> 90
+            url.contains("googleusercontent.com") || url.contains("googleapis.com") -> 85
+            url.contains("workers.dev") -> 60
+            url.contains("hubcloud.") || url.contains("gdflix.") || url.contains("fsl") || title.contains("fsl") -> 75
+            title.contains("hls") || url.contains(".m3u8") -> 50
+            title.contains("dash") || url.contains(".mpd") -> 45
+            else -> 40
+        }
+    }
+
+    private fun streamRankScore(obj: JSONObject): Int =
+        streamQualityScore(obj) * 10 + streamHostScore(obj) + if (obj.has("subtitles")) 5 else 0
 
     private suspend fun resolveDirectData(api: MainAPI, rawData: String): String? {
         if (!rawData.startsWith("http://") && !rawData.startsWith("https://")) {
