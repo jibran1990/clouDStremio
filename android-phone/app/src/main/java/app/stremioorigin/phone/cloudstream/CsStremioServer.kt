@@ -57,7 +57,7 @@ class CsStremioServer(private val manager: CsPluginManager) {
     fun start(): Int {
         if (running.get()) return port
         return try {
-            val ss = ServerSocket(0, 32, InetAddress.getLoopbackAddress())
+            val ss = ServerSocket(0, 32, InetAddress.getByName("127.0.0.1"))
             serverSocket = ss
             port = ss.localPort
             running.set(true)
@@ -161,6 +161,8 @@ class CsStremioServer(private val manager: CsPluginManager) {
             return 200 to status.toString()
         }
         if (path == "/manifest.json") {
+            val provCount = manager.getActiveProviders().size
+            CsStorage.log("Bridge /manifest.json served ($provCount provider(s))")
             return 200 to buildManifest().toString()
         }
         if (path.startsWith("/catalog/") && path.endsWith(".json")) {
@@ -183,6 +185,7 @@ class CsStremioServer(private val manager: CsPluginManager) {
             if (segs.size < 2) return 400 to """{"streams":[]}"""
             val type = dec(segs[0])
             val id = dec(segs.subList(1, segs.size).joinToString("/"))
+            CsStorage.log("Bridge /stream/$type/$id")
             return 200 to runBlocking { handleStream(type, id).toString() }
         }
         return 404 to """{"error":"not found"}"""
@@ -363,9 +366,12 @@ class CsStremioServer(private val manager: CsPluginManager) {
             val collected = coroutineScope {
                 matchingProviders.map { api ->
                     async {
-                        withTimeoutOrNull(14000L) {
+                        withTimeoutOrNull(28000L) {
                             resolveProviderForImdb(api, meta.title, meta.year, season, episode)
-                        } ?: emptyList()
+                        } ?: run {
+                            CsStorage.log("${api.name}: timed out (28s)")
+                            emptyList()
+                        }
                     }
                 }.awaitAll().flatten()
             }
@@ -396,6 +402,26 @@ class CsStremioServer(private val manager: CsPluginManager) {
         }
     }
 
+    private suspend fun searchProvider(api: MainAPI, title: String): List<SearchResponse> {
+        val primary = try {
+            api.search(title).orEmpty()
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        if (primary.isNotEmpty()) return primary
+        val paged = try {
+            api.search(title, 1)?.items.orEmpty()
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        if (paged.isNotEmpty()) return paged
+        return try {
+            api.quickSearch(title).orEmpty()
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
     private suspend fun resolveProviderForImdb(
         api: MainAPI,
         title: String,
@@ -404,13 +430,24 @@ class CsStremioServer(private val manager: CsPluginManager) {
         episode: Int?
     ): List<JSONObject> {
         return try {
-            val results = api.search(title).orEmpty()
-            if (results.isEmpty()) return emptyList()
-            val best = results.maxByOrNull { scoreMatch(title, it.name) } ?: return emptyList()
-            if (scoreMatch(title, best.name) < 0.55) return emptyList()
+            val results = searchProvider(api, title)
+            if (results.isEmpty()) {
+                CsStorage.log("${api.name}: search returned 0 for '$title'")
+                return emptyList()
+            }
+            val scored = results.map { it to scoreMatch(title, it.name, year) }.sortedByDescending { it.second }
+            val best = scored.first()
+            if (best.second < 0.55) {
+                CsStorage.log("${api.name}: no match (best='${best.first.name}' score=${"%.2f".format(best.second)})")
+                return emptyList()
+            }
 
-            val loaded = api.load(best.url) ?: return emptyList()
-            if (year != null && loaded.year != null && kotlin.math.abs(loaded.year!! - year) > 2) {
+            val loaded = api.load(best.first.url) ?: run {
+                CsStorage.log("${api.name}: load() returned null for '${best.first.name}'")
+                return emptyList()
+            }
+            if (year != null && loaded.year != null && kotlin.math.abs(loaded.year!! - year) > 3) {
+                CsStorage.log("${api.name}: year mismatch '${loaded.name}' (${loaded.year} vs $year)")
                 return emptyList()
             }
             val dataUrl = if (season != null && episode != null) {
@@ -423,19 +460,27 @@ class CsStremioServer(private val manager: CsPluginManager) {
                 }
                 eps.firstOrNull { (it.season ?: 1) == season && it.episode == episode }?.data
                     ?: eps.firstOrNull { it.episode == episode }?.data
-                    ?: return emptyList()
+                    ?: run {
+                        CsStorage.log("${api.name}: S${season}E${episode} not found in ${eps.size} ep(s)")
+                        return emptyList()
+                    }
             } else {
                 when (loaded) {
                     is MovieLoadResponse -> loaded.dataUrl
                     is LiveStreamLoadResponse -> loaded.dataUrl
                     is TvSeriesLoadResponse -> loaded.episodes.firstOrNull()?.data ?: return emptyList()
                     is AnimeLoadResponse -> loaded.episodes.values.flatten().firstOrNull()?.data ?: return emptyList()
-                    else -> return emptyList()
+                    else -> {
+                        CsStorage.log("${api.name}: unsupported load response ${loaded.javaClass.simpleName}")
+                        return emptyList()
+                    }
                 }
             }
-            fetchLinks(api, dataUrl)
+            val out = fetchLinks(api, dataUrl)
+            CsStorage.log("${api.name}: '${loaded.name}' -> ${out.size} stream(s)")
+            out
         } catch (t: Throwable) {
-            CsStorage.log("Stream error (${api.name}): ${t.message}")
+            CsStorage.log("Stream error (${api.name}): ${t.javaClass.simpleName}: ${t.message}")
             emptyList()
         }
     }
@@ -467,14 +512,22 @@ class CsStremioServer(private val manager: CsPluginManager) {
         }
 
         return links
-            .filter { it.url.startsWith("http://") || it.url.startsWith("https://") }
-            .filter { it.type != ExtractorLinkType.TORRENT }
-            .sortedByDescending { it.quality }
-            .map { link ->
+            .mapNotNull { link ->
+                val rawUrl = link.url.trim()
+                val fixedUrl = when {
+                    rawUrl.startsWith("//") -> "https:$rawUrl"
+                    rawUrl.startsWith("http://") || rawUrl.startsWith("https://") || rawUrl.startsWith("magnet:") -> rawUrl
+                    else -> return@mapNotNull null
+                }
+                link to fixedUrl
+            }
+            .sortedByDescending { it.first.quality }
+            .map { (link, fixedUrl) ->
                 val qLabel = qualityLabel(link.quality)
-                val kindLabel = when (link.type) {
-                    ExtractorLinkType.M3U8 -> "HLS"
-                    ExtractorLinkType.DASH -> "DASH"
+                val kindLabel = when {
+                    fixedUrl.startsWith("magnet:") -> "P2P"
+                    link.type == ExtractorLinkType.M3U8 -> "HLS"
+                    link.type == ExtractorLinkType.DASH -> "DASH"
                     else -> "HTTP"
                 }
                 val name = buildString {
@@ -489,26 +542,28 @@ class CsStremioServer(private val manager: CsPluginManager) {
                 val obj = JSONObject()
                     .put("name", name)
                     .put("title", title)
-                    .put("url", link.url)
+                    .put("url", fixedUrl)
 
-                if (subsJson.length() > 0) {
+                if (subsJson.length() > 0 && !fixedUrl.startsWith("magnet:")) {
                     obj.put("subtitles", subsJson)
                 }
 
-                val reqHeaders = JSONObject()
-                if (link.referer.isNotBlank()) {
-                    reqHeaders.put("Referer", link.referer)
-                }
-                for ((k, v) in link.headers) {
-                    if (k.isNotBlank() && v.isNotBlank()) reqHeaders.put(k, v)
-                }
-                if (reqHeaders.length() > 0) {
-                    obj.put(
-                        "behaviorHints",
-                        JSONObject()
-                            .put("notWebReady", true)
-                            .put("proxyHeaders", JSONObject().put("request", reqHeaders))
-                    )
+                if (!fixedUrl.startsWith("magnet:")) {
+                    val reqHeaders = JSONObject()
+                    if (link.referer.isNotBlank()) {
+                        reqHeaders.put("Referer", link.referer)
+                    }
+                    for ((k, v) in link.headers) {
+                        if (k.isNotBlank() && v.isNotBlank()) reqHeaders.put(k, v)
+                    }
+                    if (reqHeaders.length() > 0) {
+                        obj.put(
+                            "behaviorHints",
+                            JSONObject()
+                                .put("notWebReady", true)
+                                .put("proxyHeaders", JSONObject().put("request", reqHeaders))
+                        )
+                    }
                 }
                 obj
             }
@@ -608,17 +663,48 @@ class CsStremioServer(private val manager: CsPluginManager) {
         }
     }
 
-    private fun scoreMatch(query: String, candidate: String): Double {
+    private val NOISE_WORDS = setOf(
+        "download", "watch", "online", "free", "full", "movie", "movies", "series", "show", "hd",
+        "4k", "2160p", "1080p", "720p", "480p", "360p", "uhd", "fhd", "web", "dl", "webdl",
+        "webrip", "bluray", "brrip", "bdrip", "dvdrip", "hdrip", "camrip", "hevc", "x264", "x265",
+        "10bit", "dual", "audio", "multi", "hindi", "english", "tamil", "telugu", "malayalam",
+        "kannada", "bengali", "punjabi", "dubbed", "subbed", "esub", "esubs", "hq", "org"
+    )
+
+    private fun scoreMatch(query: String, candidate: String, year: Int? = null): Double {
         val a = normalize(query)
-        val b = normalize(candidate)
-        if (a.isEmpty() || b.isEmpty()) return 0.0
-        if (a == b) return 1.0
-        if (b.startsWith(a) || a.startsWith(b)) return 0.88
-        val ta = a.split(" ").filter { it.isNotEmpty() }.toSet()
-        val tb = b.split(" ").filter { it.isNotEmpty() }.toSet()
-        if (ta.isEmpty() || tb.isEmpty()) return 0.0
-        val overlap = ta.intersect(tb).size.toDouble()
-        return overlap / maxOf(ta.size, tb.size)
+        val bRaw = normalize(candidate)
+        if (a.isEmpty() || bRaw.isEmpty()) return 0.0
+        if (a == bRaw) return 1.0
+
+        val qTokens = a.split(" ").filter { it.isNotEmpty() }
+        val cTokensRaw = bRaw.split(" ").filter { it.isNotEmpty() }
+        val cTokensClean = cTokensRaw.filter {
+            it !in NOISE_WORDS && !Regex("""^s\d{1,2}(e\d{1,2})?$""").matches(it) && !Regex("""^(19|20)\d{2}$""").matches(it)
+        }.ifEmpty { cTokensRaw }
+        val b = cTokensClean.joinToString(" ")
+
+        if (a == b) {
+            return if (year != null && bRaw.contains(year.toString())) 0.99 else 0.96
+        }
+        val qSet = qTokens.toSet()
+        val cSet = cTokensClean.toSet()
+        val overlap = qSet.intersect(cSet).size.toDouble()
+        val recall = overlap / qSet.size
+        var score = when {
+            " $b ".contains(" $a ") -> 0.90
+            b.startsWith(a) || a.startsWith(b) -> 0.86
+            else -> recall * 0.85
+        }
+        // Small penalty for unrelated extra non-noise words (so "Avatar" prefers "Avatar" over "Avatar: The Way of Water")
+        val extra = (cSet - qSet).size
+        if (extra > 0 && score < 0.96) {
+            score -= minOf(0.25, extra * 0.04)
+        }
+        if (year != null && bRaw.contains(year.toString())) {
+            score += 0.08
+        }
+        return score.coerceIn(0.0, 1.0)
     }
 
     private fun normalize(s: String): String =

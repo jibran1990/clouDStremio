@@ -16,6 +16,8 @@ import java.lang.ref.WeakReference
  */
 open class CloudStreamApp {
     companion object {
+        @JvmField
+        val `$stable`: Int = 8
         private const val PREFS_NAME = "cs3_plugin_datastore"
         private var contextRef: WeakReference<Context>? = null
         val mapper = jacksonObjectMapper()

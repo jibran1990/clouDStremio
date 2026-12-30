@@ -8,6 +8,7 @@
 
 #if defined(SB_ANDROID) && defined(SB_PHONE)
 extern void app_refresh_boards(void);
+extern void sb_addons_invalidate(void);
 
 static int started, pending, lastPort;
 static Uint32 lastPollMs;
@@ -29,6 +30,7 @@ static void on_man(int st, const unsigned char *b, size_t n, void *ud) {
   cJSON *j = st == 200 ? net_json(b) : NULL;
   if (!cJSON_IsObject(j) || !js_arr(j, "resources") ||
       strcmp(js_str(j, "id", ""), "local.origin.cloudstream")) {
+    fprintf(stderr, "[cloudstream] manifest fetch failed: status=%d len=%zu\n", st, n);
     net_json_free(j);
     return;
   }
@@ -36,6 +38,8 @@ static void on_man(int st, const unsigned char *b, size_t n, void *ud) {
   man = j;
   manVer++;
   cJSON_Delete(old);
+  fprintf(stderr, "[cloudstream] manifest updated (port=%d, ver=%d)\n", lastPort, manVer);
+  sb_addons_invalidate();
   app_refresh_boards();
 }
 

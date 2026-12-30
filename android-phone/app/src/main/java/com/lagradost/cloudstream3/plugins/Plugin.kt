@@ -9,6 +9,16 @@ import android.content.res.Resources
  * from recloudstream/cloudstream's library).
  */
 abstract class Plugin : BasePlugin() {
+    companion object {
+        /**
+         * Upstream CloudStream compiles its app module with the Jetpack Compose compiler,
+         * which injects a synthetic `public static final int $stable` field onto Plugin.
+         * Extensions compiled against upstream read this field during initialization.
+         */
+        @JvmField
+        val `$stable`: Int = 8
+    }
+
     /** Called when the extension is loaded. Delegates to cross-platform [load] by default. */
     @Throws(Throwable::class)
     open fun load(context: Context) {
