@@ -592,20 +592,42 @@ static void tk_link(int a, int b) { (void)a; (void)b; tkLinking = 1; scrobble_li
 static void tk_open(int a, int b) { (void)a; (void)b; SDL_SetClipboardText(scrobble_link_code()); if (!pplat_open_url(scrobble_link_url())) toast(scrobble_link_url(), 3000, NULL); }
 static int sbGo; /* (defined with the swipe back below) */
 static void tk_off(int a, int b) { (void)a; (void)b; if (tkLinking) { scrobble_link_cancel(); tkLinking = 0; sbGo = 1; return; } /* (cancelled: back to Settings, as it came) */ scrobble_unlink(); board_invalidate(); toast(T("Trakt is disconnected"), 2000, NULL); }
+static void tk_paste_id(int a, int b) { (void)a; (void)b; char *c = SDL_GetClipboardText();
+  if (!c || !*c) { toast(T("Copy a valid Trakt Client ID first"), 2400, NULL); SDL_free(c); return; }
+  int ok = trakt_key_set(c); SDL_free(c);
+  if (!ok) { toast(T("Invalid Trakt Client ID"), 2600, NULL); return; }
+  board_invalidate(); pplat_haptic_k(HK_POP, 0.8f); toast(T("Trakt Client ID saved"), 2200, NULL); }
+static void tk_open_apps(int a, int b) { (void)a; (void)b; if (!pplat_open_url("https://trakt.tv/oauth/applications/new")) toast("https://trakt.tv/oauth/applications/new", 3200, NULL); }
+static void tk_clear_id(int a, int b) { (void)a; (void)b; if (tkLinking) { scrobble_link_cancel(); tkLinking = 0; }
+  if (scrobble_state() != TRAKT_OFF) scrobble_unlink();
+  trakt_key_clear(); board_invalidate(); toast(T("Trakt Client ID removed"), 2200, NULL); }
 static float trakt_page(float y) { int st = scrobble_state();
   if (tkLinking == 2) { int r = scrobble_link_poll(); if (r == 1) { tkLinking = 0; traktrows_forget(); tw_forget(); board_invalidate(); pplat_haptic_k(HK_POP, 1); } /* (connected: Trakt's rows on Home, never another account's kept copy first) */ else if (r < 0) { tkLinking = 0; toast(scrobble_link_error(), 3000, NULL); } }
-  if (!trakt_client_id()[0]) { grp(y, 1); act_row(y, "trakt", RGB(0x64, 0x38, 0xd0), T("Connect Trakt"), NULL, NULL, 0); return grp_end(); }
+  if (!trakt_client_id()[0]) {
+    grp(y, 2);
+    rowSubOk = 1; act_row(y, "trakt", RGB(0x64, 0x38, 0xd0), T("Paste Trakt Client ID"), T("Copy Client ID from trakt.tv/oauth/applications"), tk_paste_id, 0); y += RH;
+    rowSubOk = 1; act_row(y, "ph_ext", TINT_BLUE, T("Open Trakt Apps page"), T("trakt.tv/oauth/applications/new"), tk_open_apps, 0);
+    y = grp_end();
+    const char *hint = "Create a free app on Trakt with Redirect URI: urn:ietf:wg:oauth:2.0:oob (no client secret needed). Copy the Client ID, then tap Paste Trakt Client ID above.";
+    int nl = text_wrap_count(hint, SB_W - 2 * PAD - 24, 6, F_SMALL, 500, 0);
+    text_draw_wrapped(hint, PAD + 12, y - 6, SB_W - 2 * PAD - 24, 6, F_SMALL, 500, TXT3, 0, ALIGN_START, 30);
+    return y + nl * 30 + 24; }
   if (tkLinking) { /* the code, big, and Trakt's page with it */
     float h = 300; grp_h(y, h); const char *code = tkLinking == 2 ? scrobble_link_code() : "";
     if (code[0]) text_draw(code, SB_W / 2, y + 60, F_H1 + 16, 900, TXT, 4, 0, ALIGN_CENTER); else spinner(SB_W / 2, y + 90, 18);
     button(PAD + 40, y + h - 120, SB_W - 2 * PAD - 80, 80, "trakt", T("Open Trakt"), 1, tk_open, 0, 0); y += h + 30;
     grp(y, 1); act_row(y, NULL, 0, T("Cancel"), NULL, tk_off, 0); return grp_end(); }
+  int custom = !trakt_builtin();
   if (st == TRAKT_LINKED) { int rows = !traktrows_official(); /* (the account's own Trakt addon gives the rows: no second set, no switch) */
-    grp(y, 4 + rows); sw_row(y, T("Track what you watch"), scrobble_user()[0] ? scrobble_user() : NULL, "traktScrobble", 1); y += RH;
+    grp(y, 4 + rows + custom); sw_row(y, T("Track what you watch"), scrobble_user()[0] ? scrobble_user() : NULL, "traktScrobble", 1); y += RH;
     sw_row(y, T("Watched marks from Trakt"), NULL, "traktMarks", 1); y += RH; sw_row(y, T("Continue Watching from Trakt"), NULL, "traktCw", 1); y += RH;
     if (rows) { sw_row(y, T("Trakt rows on Home"), NULL, "traktRows", 1); y += RH; }
-    act_row(y, NULL, 0, T("Disconnect Trakt"), NULL, tk_off, 0); return grp_end(); }
-  grp(y, 1); act_row(y, "trakt", RGB(0x64, 0x38, 0xd0), st == TRAKT_RELINK ? T("Connect Trakt again") : T("Connect Trakt"), NULL, tk_link, 0); return grp_end(); }
+    act_row(y, NULL, 0, T("Disconnect Trakt"), NULL, tk_off, 0);
+    if (custom) { y += RH; act_row(y, NULL, 0, T("Remove Trakt Client ID"), NULL, tk_clear_id, 0); }
+    return grp_end(); }
+  grp(y, 1 + custom); act_row(y, "trakt", RGB(0x64, 0x38, 0xd0), st == TRAKT_RELINK ? T("Connect Trakt again") : T("Connect Trakt"), NULL, tk_link, 0);
+  if (custom) { y += RH; act_row(y, NULL, 0, T("Remove Trakt Client ID"), NULL, tk_clear_id, 0); }
+  return grp_end(); }
 static float page_body(int pg, float y, const char **titleOut) { const char *title = *titleOut;
   switch (pg) {
     case P_MAIN: y = main_list(y);

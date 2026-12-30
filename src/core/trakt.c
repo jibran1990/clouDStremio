@@ -44,6 +44,18 @@ void trakt_init(void) {
 }
 int trakt_builtin(void) { if (!inited) trakt_init(); return builtin[0] != 0; }
 int trakt_has_key(void) { drain(); return key[0] || builtin[0]; }
+int trakt_key_set(const char *raw) {
+  if (!inited) trakt_init();
+  char k[80]; size_t o = 0;
+  for (const char *p = raw ? raw : ""; *p && o + 1 < sizeof k; p++)
+    if (!isspace((unsigned char)*p) && *p != '"' && *p != '\'') k[o++] = *p;
+  k[o] = 0;
+  if (!key_ok(k)) return 0;
+  if (!write_file(keyPath, k, strlen(k))) return 0;
+  pthread_mutex_lock(&mu); snprintf(key, sizeof key, "%s", k); pthread_mutex_unlock(&mu);
+  gen++;
+  return 1;
+}
 void trakt_key_clear(void) { drain(); remove(keyPath); key[0] = 0; gen++; }
 unsigned trakt_generation(void) { drain(); return gen; }
 const char *trakt_client_id(void) { drain(); return key[0] ? key : builtin; }

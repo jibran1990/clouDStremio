@@ -7,6 +7,7 @@
 void trakt_init(void);                 /* after store_init; otherwise done on first use */
 int  trakt_has_key(void);           /* the built-in id or the user's */
 int  trakt_builtin(void);           /* this build carries the app's own id: nobody needs to add one */
+int  trakt_key_set(const char *raw);   /* save a user's own client id to trakt.key; 1 on success */
 void trakt_key_clear(void);            /* "Remove the Trakt id" */
 unsigned trakt_generation(void);
 const char *trakt_client_id(void);     /* the id in use: the user's own, else the app's; "" with neither */       /* bumps when the id comes or goes: what was fetched without it is asked again */
