@@ -42,6 +42,9 @@ open class CloudStreamApp {
             context?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
         @JvmStatic
+        var onDataChanged: (() -> Unit)? = null
+
+        @JvmStatic
         fun setKeyRaw(path: String, value: Any?) {
             val p = prefs() ?: return
             if (value == null) {
@@ -53,7 +56,7 @@ open class CloudStreamApp {
                     return
                 }
             }
-            try { app.stremioorigin.phone.cloudstream.CsCloudSync.markLocalChanged() } catch (_: Throwable) {}
+            try { onDataChanged?.invoke() } catch (_: Throwable) {}
         }
 
         inline fun <reified T : Any> setKey(path: String, value: T?) {
@@ -87,7 +90,7 @@ open class CloudStreamApp {
         @JvmStatic
         fun removeKey(path: String) {
             prefs()?.edit()?.remove(path)?.apply()
-            try { app.stremioorigin.phone.cloudstream.CsCloudSync.markLocalChanged() } catch (_: Throwable) {}
+            try { onDataChanged?.invoke() } catch (_: Throwable) {}
         }
 
         @JvmStatic

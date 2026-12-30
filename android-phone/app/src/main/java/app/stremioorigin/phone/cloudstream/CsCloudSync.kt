@@ -59,6 +59,7 @@ object CsCloudSync {
     fun init(ctx: Context, mgr: CsPluginManager) {
         appContext = ctx.applicationContext ?: ctx
         manager = mgr
+        com.lagradost.cloudstream3.CloudStreamApp.onDataChanged = { markLocalChanged() }
         val savedLabel = appContext?.getSharedPreferences(PREFS_STATE, Context.MODE_PRIVATE)
             ?.getString(KEY_LAST_SYNC_LABEL, "") ?: ""
         if (savedLabel.isNotEmpty()) {
