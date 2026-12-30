@@ -672,7 +672,7 @@ static void push_raw(cJSON *it) { /* to the account's library (callers say it is
 static void push_item(cJSON *it) { if (store_person_on()) { profcarry_lib_changed(it); return; } /* an extra profile's library is its own: nothing of it reaches the account's (profiles rule 2) */ push_raw(it); }
 /* an item of the real library (the root's lib, whoever is in use): kept and sent */
 static void root_save(cJSON *it) { char iso[40]; now_iso(iso, sizeof iso); cJSON_DeleteItemFromObjectCaseSensitive(it, "_mtime"); cJSON_AddStringToObject(it, "_mtime", iso); libVer++; push_raw(it); }
-int sb_hidden_id(const char *id) { extern int profcarry_ours(const char *id); return id && profcarry_ours(id); } /* the app's own hidden entries in the account's library (profiles, part 6): never a title in any list */
+int sb_hidden_id(const char *id) { extern int profcarry_ours(const char *id); return id && (!strcmp(id, "cloudstremio:sync") || profcarry_ours(id)); } /* the app's own hidden entries in the account's library (profiles, part 6 + CloudStream sync): never a title in any list */
 static void lib_store(cJSON *it, int push) { char iso[40]; now_iso(iso, sizeof iso); cJSON_DeleteItemFromObjectCaseSensitive(it, "_mtime"); cJSON_AddStringToObject(it, "_mtime", iso); libVer++; store_set_node("lib", store_node("lib")); if (push) push_item(it); }
 void lib_save(cJSON *it) { lib_store(it, 1); }
 static void set_str(cJSON *o, const char *k, const char *v) { cJSON *n = cJSON_CreateString(v ? v : ""); if (!n) return; cJSON_DeleteItemFromObjectCaseSensitive(o, k); cJSON_AddItemToObject(o, k, n); } /* (the new copy first: v may be the old value's own text, freed by the delete. From taljeri's #121) */

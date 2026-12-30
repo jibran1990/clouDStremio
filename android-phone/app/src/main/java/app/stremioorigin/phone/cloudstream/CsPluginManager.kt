@@ -113,6 +113,21 @@ class CsPluginManager(private val appContext: Context) {
         }
     }
 
+    fun replaceReposFromSync(list: List<CsRepo>) {
+        synchronized(lock) {
+            repos = list.toMutableList()
+            CsStorage.saveRepos(appContext, repos)
+        }
+        notifyChanged()
+    }
+
+    fun installFromSyncBlocking(remote: CsRemotePlugin, wantEnabled: Boolean): Boolean {
+        return kotlinx.coroutines.runBlocking {
+            val res = installOrUpdateInternal(remote, wantEnabled, triggerSync = false)
+            res.isSuccess
+        }
+    }
+
     suspend fun addRepo(rawUrl: String): Result<CsRepo> = withContext(Dispatchers.IO) {
         val url = normalizeRepoUrl(rawUrl)
         if (url.isEmpty()) return@withContext Result.failure(IllegalArgumentException("Enter a repository URL"))
@@ -123,6 +138,7 @@ class CsPluginManager(private val appContext: Context) {
             }
         }
         val res = refreshRepo(url)
+        if (res.isSuccess) CsCloudSync.markLocalChanged()
         res
     }
 
@@ -133,6 +149,7 @@ class CsPluginManager(private val appContext: Context) {
         }
         remoteCache.remove(url)
         CsStorage.log("Removed repo: $url")
+        CsCloudSync.markLocalChanged()
         notifyChanged()
     }
 
@@ -252,7 +269,14 @@ class CsPluginManager(private val appContext: Context) {
         }
     }
 
-    suspend fun installOrUpdate(remote: CsRemotePlugin): Result<CsInstalledPlugin> = withContext(Dispatchers.IO) {
+    suspend fun installOrUpdate(remote: CsRemotePlugin): Result<CsInstalledPlugin> =
+        installOrUpdateInternal(remote, wantEnabled = true, triggerSync = true)
+
+    private suspend fun installOrUpdateInternal(
+        remote: CsRemotePlugin,
+        wantEnabled: Boolean,
+        triggerSync: Boolean
+    ): Result<CsInstalledPlugin> = withContext(Dispatchers.IO) {
         try {
             val safeName = remote.internalName.replace(Regex("[^A-Za-z0-9._-]"), "_")
             val dir = CsStorage.extensionsDir(appContext)
@@ -293,7 +317,7 @@ class CsPluginManager(private val appContext: Context) {
                 downloadUrl = remote.url,
                 filePath = finalFile.absolutePath,
                 version = remote.version,
-                enabled = true,
+                enabled = wantEnabled,
                 language = remote.language,
                 tvTypes = remote.tvTypes,
                 description = remote.description,
@@ -306,7 +330,8 @@ class CsPluginManager(private val appContext: Context) {
                 CsStorage.saveInstalled(appContext, installed)
             }
 
-            val loaded = loadPluginFile(record)
+            val loaded = if (wantEnabled) loadPluginFile(record) else true
+            if (triggerSync) CsCloudSync.markLocalChanged()
             notifyChanged()
             if (loaded) Result.success(record)
             else Result.failure(IllegalStateException(loadErrors[record.internalName] ?: "Failed to load plugin"))
@@ -333,6 +358,7 @@ class CsPluginManager(private val appContext: Context) {
             unloadPlugin(internalName)
             true
         }
+        CsCloudSync.markLocalChanged()
         notifyChanged()
         return ok
     }
@@ -354,6 +380,7 @@ class CsPluginManager(private val appContext: Context) {
             }
         }
         CsStorage.log("Uninstalled $internalName")
+        CsCloudSync.markLocalChanged()
         notifyChanged()
     }
 

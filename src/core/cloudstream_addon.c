@@ -1,6 +1,7 @@
 #include "core/cloudstream_addon.h"
 #include "core/net.h"
 #include "core/json.h"
+#include "core/stremio.h"
 #include "phone/phone.h"
 #include <SDL2/SDL.h>
 #include <stdio.h>
@@ -13,6 +14,7 @@ extern void sb_addons_invalidate(void);
 static int started, pending, lastPort;
 static Uint32 lastPollMs;
 static char curUrl[128];
+static char lastAuth[512];
 static cJSON *man;
 static cJSON *merged;
 static const cJSON *deviceAddon;
@@ -54,6 +56,10 @@ void cloudstream_addon_start(void) {
   started = 1;
   lastPort = pplat_cloudstream_port();
   lastPollMs = SDL_GetTicks();
+  const char *ak = sb_auth_key();
+  snprintf(lastAuth, sizeof lastAuth, "%s", ak ? ak : "");
+  if (lastAuth[0])
+    pplat_cloudstream_set_auth_key(lastAuth);
   if (lastPort > 0)
     fetch_manifest(lastPort);
 }
@@ -65,6 +71,12 @@ void cloudstream_addon_tick(void) {
   if (now - lastPollMs < 1000)
     return;
   lastPollMs = now;
+  const char *ak = sb_auth_key();
+  const char *cur = ak ? ak : "";
+  if (strcmp(cur, lastAuth)) {
+    snprintf(lastAuth, sizeof lastAuth, "%s", cur);
+    pplat_cloudstream_set_auth_key(lastAuth);
+  }
   int port = pplat_cloudstream_port();
   if (port <= 0)
     return;

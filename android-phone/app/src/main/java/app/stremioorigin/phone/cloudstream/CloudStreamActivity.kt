@@ -604,6 +604,62 @@ class CloudStreamActivity : Activity() {
         card.addView(btns)
         contentContainer.addView(card)
 
+        val syncCard = cardLayout()
+        syncCard.addView(TextView(this).apply {
+            text = "Stremio Account Cloud Sync"
+            setTextColor(textPrimary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        })
+        syncCard.addView(TextView(this).apply {
+            val signed = if (CsCloudSync.isSignedIn()) "Signed in · auto-sync on" else "Sign in to Stremio to enable cloud sync"
+            text = "$signed\n${CsCloudSync.lastStatus}"
+            setTextColor(if (CsCloudSync.isSignedIn()) okColor else warnColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(0, dp(6), 0, dp(6))
+        })
+        val syncBtns = rowLayout()
+        syncBtns.addView(actionButton("Sync Now", true) {
+            if (busy) return@actionButton
+            busy = true; updateStatusLine()
+            scope.launch {
+                val res = CsCloudSync.syncNow()
+                busy = false; renderTab()
+                res.fold(
+                    onSuccess = { toast(it) },
+                    onFailure = { toast("Sync error: ${it.message}") }
+                )
+            }
+        })
+        syncBtns.addView(space(8))
+        syncBtns.addView(actionButton("Push", false) {
+            if (busy) return@actionButton
+            busy = true; updateStatusLine()
+            scope.launch {
+                val res = CsCloudSync.pushNow()
+                busy = false; renderTab()
+                res.fold(
+                    onSuccess = { toast(it) },
+                    onFailure = { toast("Push error: ${it.message}") }
+                )
+            }
+        })
+        syncBtns.addView(space(8))
+        syncBtns.addView(actionButton("Pull", false) {
+            if (busy) return@actionButton
+            busy = true; updateStatusLine()
+            scope.launch {
+                val res = CsCloudSync.pullNow()
+                busy = false; renderTab()
+                res.fold(
+                    onSuccess = { toast(it) },
+                    onFailure = { toast("Pull error: ${it.message}") }
+                )
+            }
+        })
+        syncCard.addView(syncBtns)
+        contentContainer.addView(syncCard)
+
         val logCard = cardLayout()
         logCard.addView(TextView(this).apply {
             text = "Engine Log"

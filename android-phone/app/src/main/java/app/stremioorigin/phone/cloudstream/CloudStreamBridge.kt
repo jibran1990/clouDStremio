@@ -25,6 +25,7 @@ object CloudStreamBridge {
         val appCtx = context.applicationContext ?: context
         val mgr = CsPluginManager(appCtx)
         mgr.onChanged = { dirty.set(true) }
+        CsCloudSync.init(appCtx, mgr)
         val srv = CsStremioServer(mgr)
         manager = mgr
         server = srv
@@ -69,6 +70,11 @@ object CloudStreamBridge {
         } else {
             "$enabled/${inst.size} enabled · $provs provider(s)"
         }
+    }
+
+    @JvmStatic
+    fun setAuthKey(key: String?) {
+        CsCloudSync.setAuthKey(key)
     }
 
     @JvmStatic

@@ -344,6 +344,15 @@ void pplat_cloudstream_summary(char *out, int cap) {
   if ((*e)->ExceptionCheck(e)) { (*e)->ExceptionClear(e); return; }
   jstr_copy(e, s, out, (size_t)cap);
 }
+void pplat_cloudstream_set_auth_key(const char *key) {
+  JNIEnv *e = env();
+  jmethodID m = sm(e, "cloudStreamSetAuthKey", "(Ljava/lang/String;)V");
+  if (!m) return;
+  jstring a = js(e, key ? key : "");
+  (*e)->CallStaticVoidMethod(e, cls(e), m, a);
+  if ((*e)->ExceptionCheck(e)) (*e)->ExceptionClear(e);
+  if (a) (*e)->DeleteLocalRef(e, a);
+}
 
 /* ---- Disk video cache controls ---- */
 void pplat_video_cache_set_mb(int mb) {

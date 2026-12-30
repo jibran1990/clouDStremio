@@ -50,8 +50,10 @@ open class CloudStreamApp {
                 try {
                     p.edit().putString(path, mapper.writeValueAsString(value)).apply()
                 } catch (_: Throwable) {
+                    return
                 }
             }
+            try { app.stremioorigin.phone.cloudstream.CsCloudSync.markLocalChanged() } catch (_: Throwable) {}
         }
 
         inline fun <reified T : Any> setKey(path: String, value: T?) {
@@ -85,6 +87,7 @@ open class CloudStreamApp {
         @JvmStatic
         fun removeKey(path: String) {
             prefs()?.edit()?.remove(path)?.apply()
+            try { app.stremioorigin.phone.cloudstream.CsCloudSync.markLocalChanged() } catch (_: Throwable) {}
         }
 
         @JvmStatic

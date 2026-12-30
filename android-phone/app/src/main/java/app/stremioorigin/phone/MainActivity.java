@@ -701,6 +701,7 @@ public class MainActivity extends SDLActivity {
     }
     public static boolean cloudStreamTakeDirty() { return app.stremioorigin.phone.cloudstream.CloudStreamBridge.takeDirty(); }
     public static String cloudStreamSummary() { return app.stremioorigin.phone.cloudstream.CloudStreamBridge.summary(); }
+    public static void cloudStreamSetAuthKey(String key) { app.stremioorigin.phone.cloudstream.CloudStreamBridge.setAuthKey(key); }
 
     /* ---- Disk video cache controls (called from plat_phone_android.c) ---- */
     public static void videoCacheSetMb(int mb) { VideoDiskCache.setMaxMb(self, mb); }
