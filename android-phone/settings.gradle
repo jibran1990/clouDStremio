@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "StremioOriginPhone"
+rootProject.name = "clouDStremio"
 include ':app'

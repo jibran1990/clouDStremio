@@ -1,4 +1,4 @@
-name: Build Android Phone APK (Stremio Origin + CloudStream)
+name: Build clouDStremio Android APK
 
 on:
   push:
