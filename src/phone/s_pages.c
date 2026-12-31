@@ -370,8 +370,11 @@ Screen phDl = { dl_enter, NULL, dl_key, NULL, dl_draw, NULL, NULL, NULL, NULL };
 Screen phLib = { lib_enter, NULL, lib_key, lib_tick, lib_draw, lib_focused, NULL, NULL, NULL };
 
 /* ---- Search ---- */
-#define MAXQ 12
-static struct { char q[160]; double typedAt; int asked, sugAsked, editing; CatalogDef defs[MAXQ]; ItemList res[MAXQ]; int nd, got; char sug[6][128]; int nsug; ItemList sugItems; unsigned gen; Scroll v; int fr, fi; } Q;
+#define MAXQ 32
+static char qProvHint[96];
+const char *search_provider_hint(void) { return qProvHint; }
+void search_clear_provider_hint(void) { qProvHint[0] = 0; }
+static struct { char q[160]; double typedAt; int asked, sugAsked, editing; CatalogDef defs[MAXQ]; ItemList res[MAXQ]; int nd, got; char sug[6][128]; int nsug; ItemList sugItems; unsigned gen; Scroll v; int fr, fi, filter; } Q;
 static void q_got(ItemList *l, int cached, void *ud) { (void)cached; unsigned t = (unsigned)(uintptr_t)ud; if ((t >> 8) != (Q.gen & 0xffffff) || !l) { if (l) itemlist_free(l); return; } int k = t & 255; if (k < Q.nd) { itemlist_clear(&Q.res[k]); Q.res[k] = *l; free(l); Q.got++; } else itemlist_free(l); }
 static void q_sug(ItemList *l, char names[6][128], int nn, void *ud) { if ((unsigned)(uintptr_t)ud != Q.gen) { if (l) itemlist_free(l); return; } Q.nsug = nn > 6 ? 6 : nn; for (int i = 0; i < Q.nsug; i++) snprintf(Q.sug[i], 128, "%s", names[i]); itemlist_clear(&Q.sugItems); if (l) { Q.sugItems = *l; free(l); } }
 /* a link instead of words (a stream's address, http or https, or a magnet link): one card, it plays as it is, nothing
@@ -407,7 +410,7 @@ static void link_btn_act(int a, int b) { (void)a; (void)b; pplat_haptic_k(HK_TIC
   else { Q.q[0] = 0; qE.cur = qE.anc = qE.len = 0; qLink[0] = 0; qLinkHint = 1; Q.editing = 1; phone_keyboard(1); } /* (none copied: the field opens for one, saying so) */
   if (c) SDL_free(c); }
 static void link_card_act(int a, int b) { (void)a; (void)b; play_link(); }
-static void q_ask(void) { for (int i = 0; i < Q.nd; i++) itemlist_clear(&Q.res[i]); Q.nd = Q.got = 0; Q.gen++; if (!Q.q[0] || is_link(Q.q)) Q.nsug = 0; itemlist_clear(&Q.sugItems); /* (the suggestions already shown stay) */ if (!Q.q[0] || is_link(Q.q)) return; /* (a link: its card, nothing searched) */
+static void q_ask(void) { for (int i = 0; i < Q.nd; i++) itemlist_clear(&Q.res[i]); Q.nd = Q.got = 0; Q.filter = -1; Q.fr = -1; Q.fi = 0; Q.gen++; if (!Q.q[0] || is_link(Q.q)) Q.nsug = 0; itemlist_clear(&Q.sugItems); /* (the suggestions already shown stay) */ if (!Q.q[0] || is_link(Q.q)) return; /* (a link: its card, nothing searched) */
   Q.nd = sb_search_defs(Q.q, Q.defs, MAXQ); fprintf(stderr, "[search] asked: %d catalogs\n", Q.nd); for (int i = 0; i < Q.nd; i++) sb_catalog(&Q.defs[i], q_got, (void *)(uintptr_t)(((Q.gen & 0xffffff) << 8) | i)); if (!Q.sugAsked) { Q.sugAsked = 1; sb_suggest(Q.q, q_sug, (void *)(uintptr_t)Q.gen); } }
 /* the suggestions on their own, as soon as the typing pauses a moment: long before the posters */
 static unsigned sugGen; static void q_sug_only(ItemList *l, char names[6][128], int nn, void *ud) { if ((unsigned)(uintptr_t)ud != sugGen) { if (l) itemlist_free(l); return; } Q.nsug = nn > 6 ? 6 : nn; for (int i = 0; i < Q.nsug; i++) snprintf(Q.sug[i], 128, "%s", names[i]); itemlist_free(l); }
@@ -417,7 +420,14 @@ static void q_text(const char *t) { ted_insert(q_ed(), t); Q.typedAt = app_now()
 static void field_act(int a, int b) { (void)a; (void)b; Q.editing = 1; phone_keyboard(1); }
 static void clear_act(int a, int b) { (void)a; (void)b; Q.q[0] = 0; qLink[0] = 0; qLinkHint = 0; q_ask(); Q.editing = 1; phone_keyboard(1); }
 static void sug_act(int i, int b) { (void)b; if (i < Q.nsug) { snprintf(Q.q, sizeof Q.q, "%s", Q.sug[i]); Q.asked = 1; q_ask(); Q.editing = 0; phone_keyboard(0); } }
-static void q_focus(int r, int i) { Q.fr = r; Q.fi = i; if (r >= 0 && r < Q.nd && i < Q.res[r].n) accent_tint_fetch(Q.res[r].items[i].id, Q.res[r].items[i].poster, Q.res[r].items[i].logo); }
+static void q_chip_act(int a, int b) { (void)b; Q.filter = a - 1; Q.fr = -1; Q.fi = 0; scroll_top(&Q.v); pplat_haptic_k(HK_PICK, 0.6f); }
+static void q_focus(int r, int i) {
+  Q.fr = r; Q.fi = i;
+  if (r >= 0 && r < Q.nd && i < Q.res[r].n) {
+    snprintf(qProvHint, sizeof qProvHint, "%s", Q.defs[r].title); /* open its Sources tab preselected */
+    accent_tint_fetch(Q.res[r].items[i].id, Q.res[r].items[i].poster, Q.res[r].items[i].logo);
+  }
+}
 static void q_enter(const void *p) { (void)p; bg_clear(); Q.fr = -1; if (!Q.q[0]) { Q.editing = 1; phone_keyboard(1); } }
 static void q_leave(void) { phone_keyboard(0); Q.editing = 0; }
 static void q_tick(float dt) { (void)dt; link_sync(); if (qLink[0] && !qLinkHint) { Q.sugAsked = Q.asked = 1; Q.nsug = 0; return; } if (!Q.sugAsked && Q.q[0] && app_now() - Q.typedAt > 0.12) { Q.sugAsked = 1; sugGen++; sb_suggest(Q.q, q_sug_only, (void *)(uintptr_t)sugGen); } /* the words first */
@@ -428,7 +438,29 @@ static void q_draw(void) {
   float fieldY = SB_H - (KB_H > INS_B ? KB_H : INS_B) - 18 - 88, top = INS_T + 88; /* the field rides on the keyboard */
   ph_drag(0, top, SB_W, fieldY - top, &Q.v, 1); scroll_tick(&Q.v);
   float y = top + 10 - Q.v.pos;
-  for (int i = 0; i < Q.nd; i++) if (Q.res[i].n > 0) { char t[200]; snprintf(t, sizeof t, "%s", Q.defs[i].title); for (char *c = t; *c; c++) if (*c != ' ' && *c != '.' && (unsigned char)*c != 0xc2 && (unsigned char)*c != 0xb7 && *c != '-') { text_draw(t, PAD, y, F_H2 - 2, 800, TXT, -0.3f, SB_W - 2 * PAD, ALIGN_START); y += 52; break; } /* no heading when it has no words */ y += poster_grid(&Q.res[i], y, q_focus, i, Q.fr == i ? Q.fi : -1) + 20; }
+  int providers = 0, total = 0; for (int i = 0; i < Q.nd; i++) if (Q.res[i].n > 0) { providers++; total += Q.res[i].n; }
+  if (providers > 1 || Q.filter >= 0) { /* per-provider filter chips, showing each provider's result count */
+    float cx = PAD, cy = y; char lb[180];
+    snprintf(lb, sizeof lb, "%s  %d", T("All"), total);
+    float aw = text_width(lb, F_SMALL + 1, 700, 0) + 44;
+    cx += chip(cx, cy, lb, Q.filter < 0, q_chip_act, 0, 0) + 12;
+    for (int i = 0; i < Q.nd; i++) if (Q.res[i].n > 0) {
+      snprintf(lb, sizeof lb, "%s  %d", Q.defs[i].title, Q.res[i].n);
+      float w = text_width(lb, F_SMALL + 1, 700, 0) + 44;
+      if (cx + w > SB_W - PAD && cx > PAD) { cx = PAD; cy += 66; }
+      cx += chip(cx, cy, lb, Q.filter == i, q_chip_act, i + 1, 0) + 12; }
+    y = cy + 66 + 14; }
+  for (int i = 0; i < Q.nd; i++) if (Q.res[i].n > 0 && (Q.filter < 0 || Q.filter == i)) {
+    char t[200]; snprintf(t, sizeof t, "%s", Q.defs[i].title);
+    for (char *c = t; *c; c++) if (*c != ' ' && *c != '.' && (unsigned char)*c != 0xc2 && (unsigned char)*c != 0xb7 && *c != '-') {
+      float tw = text_width(t, F_H2 - 2, 800, -0.3f);
+      char cnt[16]; snprintf(cnt, sizeof cnt, "%d", Q.res[i].n);
+      float cw = text_width(cnt, F_SMALL, 700, 0) + 24;
+      text_draw(t, PAD, y, F_H2 - 2, 800, TXT, -0.3f, SB_W - 2 * PAD - cw - 20, ALIGN_START);
+      gfx_rrect(PAD + tw + 16, y + 8, cw, 36, 18, ACC | 0xff000000u);
+      text_draw(cnt, PAD + tw + 16 + cw / 2, y + 8 + (36 - text_line_height(F_SMALL)) / 2.0f, F_SMALL, 700, ACC_FG, 0, cw, ALIGN_CENTER);
+      y += 52; break; } /* no heading when it has no words */
+    y += poster_grid(&Q.res[i], y, q_focus, i, Q.fr == i ? Q.fi : -1) + 20; }
   if (Q.q[0] && Q.asked && Q.got < Q.nd) spinner(SB_W / 2, y + 50, 20);
   if (qLink[0] && !qLinkHint) { /* the link's card: what it is and where from, the play mark on the accent; a tap plays it */
     char nm[200], host[96]; link_label(nm, sizeof nm, host, sizeof host); float cx0 = PAD, cw = SB_W - 2 * PAD, ch = 168, d = 104, ccy = y + 10; int pr = ph_pressed(cx0, ccy, cw, ch);
