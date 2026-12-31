@@ -447,7 +447,7 @@ void sb_catalog_url(const char *url, const char *type, int n, void (*cb)(ItemLis
   if (r->cachedJson) { char hk[620], cp[1200]; snprintf(hk, sizeof hk, "cah:%s", url); size_t hl; unsigned char *h = cache_read(hk, 0, &hl); long age = h ? atol((const char *)h) : 0; free(h);
     if (age > 0 && cache_file(r->key, age, cp, sizeof cp)) { free(r->cachedJson); free(r); return; } }
   if (traktrows_is(url)) { traktrows_fetch(url, on_catalog, r); return; } /* (Trakt's rows: asked of Trakt with the account's token, answered as an addon would) */
-  net_get_timeout(url, 45000, on_catalog, r); /* (an addon that makes its lists on demand, AIOMetadata from TMDB, took more than the 20 s of other calls: the row stayed hidden) */
+  net_get_timeout(url, strstr(url, "/cs/p/") ? 6500 : 45000, on_catalog, r); /* each CloudStream provider is capped at 6 s */
 }
 /* a big list asked again past the addon's cacheMaxAge (its kept copy is not handed back again: only a change, or gone) */
 void sb_catalog_recheck(const char *url, const char *type, int n, void (*cb)(ItemList *, int, void *), void *ud) { if (big_asked(url, 1)) return; /* (asked already this launch) */
@@ -1219,7 +1219,7 @@ static unsigned streams_req(const char *type, const char *vid, int only, StreamP
     r->pending++; if (!r->keep && kept_get(vid, p->idx)) { net_file("", on_kept_streams, p); continue; } /* (just asked by the check: its answer, on the next frame) */
     copy_str(p->url, sizeof p->url, url); const cJSON *hit = r->keep ? NULL : sc_get(url);
     if (hit) { p->cached = cJSON_Duplicate(hit, 1); net_file("", on_cached_streams, p); } /* (answered on the next frame) */
-    else net_get_timeout(url, 60000, on_streams, p); } /* slow debrid addons and on-demand scrapers can take 20-50 s: the official apps wait as long */
+    else net_get_timeout(url, strstr(url, "/cs/p/") ? 6500 : 60000, on_streams, p); } /* CloudStream providers capped at 6 s; other addons may take longer */
   r->count = r->pending; if (!r->pending) { done(0, ud); free(r); return 0; }
   if (ans) ans(r->pending, r->count, ud); /* (how many were asked, at once: a wait can say how many are left from its start) */
   return r->tok;
