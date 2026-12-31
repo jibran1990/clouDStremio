@@ -42,6 +42,9 @@ public final class VideoPlane {
     private static volatile long evOpenAt, evBufAt; private static volatile boolean evPic;
     private static void ev(String s) { MainActivity.logLine("[video] ev " + s); }
     private static int wx, wy, ww, wh, spuWanted = -2, retries; private static String lastUrl;
+    /* the original stream address before hproxy rewrote it: lets VideoDiskCache fetch header-protected direct links */
+    private static volatile String upstreamUrl = "";
+    public static void setUpstream(String u) { upstreamUrl = u == null ? "" : u; }
 
     /* A stream that stops answering holds libVLC's stop() until its network read gives up (minutes on a stalled live
        server): never on the main thread, or the whole app hangs (Android: "not responding"). Each new stream gets a fresh
@@ -209,7 +212,7 @@ public final class VideoPlane {
         if (!userPaused) player.play(); }
     public static void load(final String url, final String headers, final long startMs) {
         userPaused = false; evOpenAt = System.nanoTime(); evPic = false; evBufAt = 0; run(() -> {
-            final String playUrl = VideoDiskCache.wrapUrl(url, headers);
+            final String playUrl = VideoDiskCache.wrapFilmUrl(url, upstreamUrl, headers);
             lastUrl = playUrl; retries = 0; stalls = 0;
             ensure(); if (player == null) return; fresh(); if (player == null) return; /* (the stream before let go off the main thread) */
             Media m = new Media(vlc, Uri.parse(playUrl));
