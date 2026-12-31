@@ -223,9 +223,9 @@ static void swatch_act(int i, int b) { (void)b; store_set("accent", i == 0 ? "lo
 #include "core/applog.h"
 #include "core/crashrep.h"
 #ifdef SB_REPO
-#define SB_ISSUES "https://github.com/stremio-origin/" SB_REPO "/issues/new" /* the app's own repository (iPhone: ios, Android: android-phone) */
+#define SB_ISSUES "https://github.com/" SB_REPO "/issues/new" /* the app's own repository */
 #else
-#define SB_ISSUES "https://github.com/stremio-origin/android-phone/issues/new" /* the phone app's own repository */
+#define SB_ISSUES "https://github.com/jibran1990/clouDStremio/issues/new"
 #endif
 static struct { int state; char out[16]; } LG; /* state: 2 the reason asked, 0 sending, 1 done (out: the code), -1 failed */
 #define NREASON 7

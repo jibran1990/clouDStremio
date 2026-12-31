@@ -18,7 +18,7 @@ case "$T" in
     HOST_TAG=$([ "$(uname -s)" = Darwin ] && echo darwin-x86_64 || echo linux-x86_64)
     BIN="$NDK/toolchains/llvm/prebuilt/$HOST_TAG/bin"; CC="$BIN/clang --target=$TRIPLE -fPIC"; CXX="$BIN/clang++ --target=$TRIPLE -fPIC"; AR="$BIN/llvm-ar"
     D="$B/deps"; [ -f "$D/lib/libcurl.so" ] || { echo "run tools/phone/build-deps.sh $T first"; exit 1; }
-    TFLAGS="-DSB_ANDROID=1 -I$D/include -DSB_REPO=\"android-phone\" -DSB_PKG_PREFIX=\"stremio-origin-phone-\" -DSB_PKG_SUFFIX=\"-$T.apk\""; LIBS="-L$D/lib -lSDL2 -lcurl -lGLESv2 -lEGL -llog -landroid -lz -lm -ldl -static-libstdc++"
+    TFLAGS="-DSB_ANDROID=1 -I$D/include -DSB_REPO=\"jibran1990/clouDStremio\" -DSB_PKG_PREFIX=\"clouDStremio-\" -DSB_PKG_SUFFIX=\"-$T.apk\""; LIBS="-L$D/lib -lSDL2 -lcurl -lGLESv2 -lEGL -llog -landroid -lz -lm -ldl -static-libstdc++"
     PLATSRC="$ROOT/src/phone/android/plat_phone_android.c" ;;   # (updates: stremio-origin-phone-<x.y.z>-<abi>.apk from the stremio-origin/android-phone releases, the name tools/phone/apk.sh gives)
   *) echo "unknown target $T"; exit 1 ;;
 esac
